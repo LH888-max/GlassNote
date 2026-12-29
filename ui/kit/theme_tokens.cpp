@@ -39,7 +39,17 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
         tokens.outerHairline = rgba8(0, 0, 0, 0.42f);
         tokens.cursorSheen = rgba8(255, 255, 255, 0.12f);
         tokens.dragHandlePill = rgba8(255, 255, 255, 0.24f);
-        tokens.popoverPillFill = rgba8(255, 255, 255, 0.09f);
+        tokens.popoverPillFill = rgba8(255, 255, 255, 0.12f);
+        tokens.popoverSurfaceFill = rgba8(28, 32, 40, 0.90f);
+        tokens.popoverBorder = rgba8(255, 255, 255, 0.22f);
+        tokens.buttonHoverFill = rgba8(255, 255, 255, 0.14f);
+        tokens.buttonPressedFill = rgba8(255, 255, 255, 0.22f);
+        tokens.buttonActiveFill = rgba8(10, 132, 255, 0.26f);
+        tokens.trackFill = rgba8(255, 255, 255, 0.18f);
+        tokens.knobFill = rgba8(248, 250, 252, 0.96f);
+        tokens.toastFill = rgba8(20, 24, 30, 0.92f);
+        tokens.toastText = rgba8(245, 245, 247, 1.0f);
+        tokens.dangerAccent = rgba8(255, 69, 58, 1.0f);
         tokens.primaryText = rgba8(245, 245, 247, 1.0f);
         tokens.secondaryText = rgba8(161, 161, 166, 1.0f);
         tokens.accent = rgba8(10, 132, 255, 1.0f);
@@ -54,13 +64,28 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
         tokens.outerHairline = rgba8(15, 23, 42, 0.10f);
         tokens.cursorSheen = rgba8(255, 255, 255, 0.42f);
         tokens.dragHandlePill = rgba8(29, 31, 36, 0.18f);
-        tokens.popoverPillFill = rgba8(255, 255, 255, 0.60f);
+        tokens.popoverPillFill = rgba8(255, 255, 255, 0.68f);
+        tokens.popoverSurfaceFill = rgba8(250, 251, 254, 0.92f);
+        tokens.popoverBorder = rgba8(15, 23, 42, 0.12f);
+        tokens.buttonHoverFill = rgba8(15, 23, 42, 0.08f);
+        tokens.buttonPressedFill = rgba8(15, 23, 42, 0.15f);
+        tokens.buttonActiveFill = rgba8(0, 122, 255, 0.18f);
+        tokens.trackFill = rgba8(15, 23, 42, 0.14f);
+        tokens.knobFill = rgba8(255, 255, 255, 0.98f);
+        tokens.toastFill = rgba8(28, 30, 36, 0.90f);
+        tokens.toastText = rgba8(248, 250, 252, 1.0f);
+        tokens.dangerAccent = rgba8(255, 59, 48, 1.0f);
         tokens.primaryText = rgba8(29, 29, 31, 1.0f);
         tokens.secondaryText = rgba8(110, 110, 115, 1.0f);
         tokens.accent = rgba8(0, 122, 255, 1.0f);
         tokens.selectionFill = rgba8(0, 122, 255, 0.22f);
     }
     return tokens;
+}
+
+RgbaColor scaleAlpha(RgbaColor color, float alphaFactor) noexcept {
+    color.a = std::clamp(color.a * std::clamp(alphaFactor, 0.0f, 1.0f), 0.0f, 1.0f);
+    return color;
 }
 
 TintPalette tintPalette(domain::NoteTint tint, bool dark) noexcept {
