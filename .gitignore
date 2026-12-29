@@ -1,0 +1,22 @@
+# Build & local caches
+build/
+_build/
+_install/
+_out/
+out/
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+compile_commands.json
+tools/.toolchain.local.json
+
+# Temp & artifacts
+*.user
+*.suo
+*.tmp
+*.bak
+*.log
+*.dmp
+*.pdb
+*.ilk

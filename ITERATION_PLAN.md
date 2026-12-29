@@ -1,0 +1,46 @@
+# GlassNote — 活跃迭代路线图（硬控 ≤ 6 KiB）
+
+> 基线：**`v0.1.0`**（Batch 0 预备基建完成，下一步直入 **Batch 1**）· 顶层宪法：[AGENTS.md](AGENTS.md)
+> 纪律：仅保留当前活跃里程碑，已发版历史由 `CHANGELOG.md` 与 Git Tag 永久留档；每 Batch 必须绿灯提交后再进下一批。
+
+## 1. SemVer 升位与推送规则
+- `v0.x.0`：V1 开发期阶段性可运行里程碑（每完成 1 个关键可用闭环发版并推送 Tag）。
+- `v1.0.0`：V1 全功能闭环 + T1/T2/T3 全部实测达标 + 独立对抗审查 `0 P0 / 0 P1` 正式版。
+- `v1.x.0`：向后兼容的 V2 增量特性；`vX.Y.Z`：缺陷修复、视觉微调与安全加固。
+
+## 2. V1 实施批次（`v0.1.0 → v1.0.0`）
+
+### Batch 0 · 宪法、守卫与工程骨架（`v0.1.0` 已完成）
+- [x] 定稿纯原生 C++20 + Win32 + `Windows.UI.Composition` + Direct2D (HLSL) + `MSFTEDIT` 栈，清理全部陈旧 Qt 依赖。
+- [x] 落地 8 份零冗余文档、11 模块 CMake 骨架、`CMakePresets.json`、`GlassNote.manifest.in`、`arch_guards.cmake`（+ 自检）、`audit_perf_hotpaths.py`、`lint_diff.ps1`、`pre_commit_hook.ps1`、`dev.ps1`、`gate.ps1` 并全绿通过。
+
+### Batch 1 · 无 UI 核心层与原子存储（当前下一步 → `v0.2.0`）
+- [ ] `gn_domain`：`NoteModel`、`NoteTint`（6 色）、`DockEdge`、`ThemeMode`、`FontSpec`（单便签独立字体 + 全局默认字体）、`AppSettings` 与边界钳制。
+- [ ] `gn_storage`：静态引入 MIT `yyjson`（`src/third_party/yyjson/`）；实现 `AtomicJsonWriter`（`.tmp` → `FlushFileBuffers` → 原子替换 + `.bak`）、`NoteRepository`、`ArchiveStore`、`DebouncedSaver`（300ms + `flushNow()`）、`CachedPreferences`。
+- [ ] `gn_app`：`NoteManager`、`DockStateMachine`（≤16px 吸附 + 可配悬停延迟默认 180ms + 防抖收起）、`PreferencesBus`（细粒度事件）、`StartupProfiler`。
+- [ ] 验收：接入 `Catch2`，T1 全量单测与魔鬼边界（断流写盘、坏 JSON 回退、负坐标多屏、500 便签/1MB 正文）在 `dev` 与 `asan` 100% 绿灯，提交并推送 `v0.2.0`。
+
+### Batch 2 · 原生 GPU 液态玻璃引擎与首张可编辑浮窗（→ `v0.3.0`）
+- [ ] `gn_platform`：`WinHandle` RAII、`ScreenBounds`（`PerMonitorV2` 多屏/负坐标/拔屏钳制）、`SystemPrefsObserver`（暗色/减透明/减动效）。
+- [ ] `gn_glass_gfx`：共享单设备 `D2DDeviceHub`、`DCompBackdrop`（`HostBackdropBrush` + 饱和度/模糊 + G2 超椭圆 20px，失焦不发灰）、编译期 HLSL 1px 菲涅尔内高光与光标微光泽、三级降级（含 `WARP`）。
+- [ ] `gn_glass_gfx`：`WindowlessRichEdit`（`MSFTEDIT` `TxDrawD2D` → 纯接口 `ITextSurface`），验证中文拼音 IME、Emoji、撤销/剪贴板。
+- [ ] 验收：首张真液态玻璃浮窗可原生零抖动拖动与打中文；1 窗私有内存 `< 15 MB`、冷启动 `< 100 ms`；回填实测基线并推送 `v0.3.0`。
+
+### Batch 3 · 交互闭环与贴边防误触胶囊（→ `v0.4.0`）
+- [ ] `gn_ui_kit`：`GlassPillBar`、`GlassButton`、`ToggleSwitch`、`GlassSlider`、`SegmentedPill`、`ToastPill`、1.5px SF 路径图标、`SpringPhysics`。
+- [ ] `gn_ui_note`：静息 0 按钮 → 悬停 120ms 浮现胶囊、双击置顶、6 色/双透明度/独立字体弹出层、失焦淡化、待办清单与等宽块。
+- [ ] `gn_ui_dock`：贴边吸附、7px 色光胶囊、可配延迟弹簧展开与移出自动收起。
+- [ ] 验收：T2 WARP 离屏契约全绿（6 色 × 双主题 WCAG ≥ 4.5:1、0 截断重叠、防误触状态机），推送 `v0.4.0`。
+
+### Batch 4 · 归档箱、极简设置、托盘玻璃菜单与系统集成（→ `v0.5.0`）
+- [ ] `gn_ui_panels`：虚拟化归档箱（支持千条、搜索、恢复、二次确认清除默认「取消」）+ macOS Unified Panel 极简设置窗。
+- [ ] `gn_ui_tray`：系统托盘与自绘液态玻璃右键菜单（零 Win32 老菜单穿帮）。
+- [ ] `gn_platform` + `gn_shell`：`GlobalHotkey`（`Alt+N` / `Alt+S`）、`SingleInstanceIpc`、`WM_QUERYENDSESSION` 关机同步强刷、开机静默启动。
+- [ ] 验收：全链路日常闭环零穿帮，推送 `v0.5.0`。
+
+### Batch 5 · 极限压测、零泄漏验收与正式发版（→ `v1.0.0`）
+- [ ] `tests/t3_perf/`：冷启动、200% DPI 帧耗时、空闲 0 定时器、50 轮开合零 GDI/USER/COM 泄漏、10 窗私有内存 `< 25 MB` 自动化门禁。
+- [ ] 100%/150% DPI × 浅深色实窗巡检 + 独立对抗审查（`0 P0/0 P1`）→ 回填实测基线 → 发布单文件 `v1.0.0` 并推送远端与 Tag。
+
+## 3. V2 储备池（V1 仅预留接口）
+- 纯 `.md` 文件夹双写（兼容 Obsidian）· Spotlight 全局搜索（`Alt+F`）· 剪贴板图片内嵌 · 多屏工作区快照。

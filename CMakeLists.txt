@@ -1,0 +1,185 @@
+cmake_minimum_required(VERSION 3.25)
+
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION.txt" GN_VERSION_LINE LIMIT_COUNT 1)
+string(STRIP "${GN_VERSION_LINE}" GN_VERSION_STR)
+if(NOT GN_VERSION_STR MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "Invalid VERSION.txt value: '${GN_VERSION_STR}' (expected X.Y.Z)")
+endif()
+
+project(GlassNote
+    VERSION ${GN_VERSION_STR}
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(GN_OFFSCREEN_TESTS "Run UI tests in WARP offscreen mode" ON)
+option(GN_ENABLE_ASAN "Enable MSVC AddressSanitizer for core verification" OFF)
+option(GN_BUILD_TESTS "Build automated test targets" ON)
+
+add_library(gn_compile_options INTERFACE)
+if(MSVC)
+    cmake_path(NATIVE_PATH CMAKE_CURRENT_SOURCE_DIR GN_SRC_NATIVE)
+    cmake_path(NATIVE_PATH CMAKE_BINARY_DIR GN_BIN_NATIVE)
+    target_compile_options(gn_compile_options INTERFACE
+        /W4
+        /we4062
+        /we4267
+        /we4834
+        /utf-8
+        /permissive-
+        /Zc:__cplusplus
+        /experimental:deterministic
+        "/pathmap:${GN_BIN_NATIVE}=build"
+        "/pathmap:${GN_SRC_NATIVE}=GlassNote"
+    )
+    target_compile_definitions(gn_compile_options INTERFACE
+        UNICODE
+        _UNICODE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+    )
+    if(GN_ENABLE_ASAN)
+        target_compile_options(gn_compile_options INTERFACE /fsanitize=address)
+    else()
+        target_compile_options(gn_compile_options INTERFACE $<$<CONFIG:Release>:/guard:cf /Brepro>)
+        target_link_options(gn_compile_options INTERFACE
+            $<$<CONFIG:Release>:/GUARD:CF /CETCOMPAT /Brepro /PDBALTPATH:%_PDB%>
+        )
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# 1. Headless Pure C++20 Core Layer (src/) — Zero Win32 GUI / D2D / UI deps
+# ---------------------------------------------------------------------------
+add_library(gn_domain STATIC
+    src/domain/version_info.h
+    src/domain/version_info.cpp
+)
+target_include_directories(gn_domain PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(gn_domain PRIVATE GN_VERSION_LITERAL="${PROJECT_VERSION}")
+target_link_libraries(gn_domain PRIVATE gn_compile_options)
+
+add_library(gn_storage STATIC
+    src/storage/storage_module.h
+    src/storage/storage_module.cpp
+)
+target_include_directories(gn_storage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(gn_storage PUBLIC gn_domain PRIVATE gn_compile_options)
+
+add_library(gn_app STATIC
+    src/app/app_module.h
+    src/app/app_module.cpp
+)
+target_include_directories(gn_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(gn_app PUBLIC gn_domain gn_storage PRIVATE gn_compile_options)
+
+# ---------------------------------------------------------------------------
+# 2. Platform & GPU Liquid Glass Layer (platform/) — Sole Win32/D2D/DComp zone
+# ---------------------------------------------------------------------------
+add_library(gn_platform STATIC
+    platform/win32/platform_module.h
+    platform/win32/platform_module.cpp
+)
+target_include_directories(gn_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform")
+target_link_libraries(gn_platform PUBLIC gn_domain PRIVATE gn_compile_options)
+
+add_library(gn_glass_gfx STATIC
+    platform/glass_gfx/glass_gfx_module.h
+    platform/glass_gfx/glass_gfx_module.cpp
+)
+target_include_directories(gn_glass_gfx PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform")
+target_link_libraries(gn_glass_gfx PUBLIC gn_domain gn_platform PRIVATE gn_compile_options)
+
+# ---------------------------------------------------------------------------
+# 3. Horizontally Isolated UI Layer (ui/)
+# ---------------------------------------------------------------------------
+add_library(gn_ui_kit STATIC
+    ui/kit/theme_tokens.h
+    ui/kit/theme_tokens.cpp
+)
+target_include_directories(gn_ui_kit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+target_link_libraries(gn_ui_kit PUBLIC gn_domain gn_app PRIVATE gn_glass_gfx gn_compile_options)
+
+add_library(gn_ui_note STATIC
+    ui/note/note_module.h
+    ui/note/note_module.cpp
+)
+target_include_directories(gn_ui_note PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+target_link_libraries(gn_ui_note PUBLIC gn_ui_kit PRIVATE gn_compile_options)
+
+add_library(gn_ui_dock STATIC
+    ui/dock/dock_module.h
+    ui/dock/dock_module.cpp
+)
+target_include_directories(gn_ui_dock PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+target_link_libraries(gn_ui_dock PUBLIC gn_ui_kit PRIVATE gn_compile_options)
+
+add_library(gn_ui_tray STATIC
+    ui/tray/tray_module.h
+    ui/tray/tray_module.cpp
+)
+target_include_directories(gn_ui_tray PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+target_link_libraries(gn_ui_tray PUBLIC gn_ui_kit PRIVATE gn_compile_options)
+
+add_library(gn_ui_panels STATIC
+    ui/panels/panels_module.h
+    ui/panels/panels_module.cpp
+)
+target_include_directories(gn_ui_panels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+target_link_libraries(gn_ui_panels PUBLIC gn_ui_kit PRIVATE gn_compile_options)
+
+# Thin Host Executable (gn_shell -> GlassNote.exe)
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GlassNote.manifest.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
+    @ONLY
+)
+
+add_executable(GlassNote WIN32
+    ui/shell/main.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
+)
+if(MSVC)
+    target_link_options(GlassNote PRIVATE /ENTRY:mainCRTStartup)
+endif()
+target_link_libraries(GlassNote PRIVATE
+    gn_compile_options
+    gn_app
+    gn_platform
+    gn_glass_gfx
+    gn_ui_kit
+    gn_ui_note
+    gn_ui_dock
+    gn_ui_tray
+    gn_ui_panels
+)
+
+# ---------------------------------------------------------------------------
+# 4. Automated Test Targets (T1 / T2 / T3 — Fast-Link Tier Executables)
+# ---------------------------------------------------------------------------
+if(GN_BUILD_TESTS)
+    enable_testing()
+
+    add_library(gn_test_support STATIC
+        tests/support/fake_clock.h
+        tests/support/test_sandbox.h
+        tests/support/test_sandbox.cpp
+    )
+    target_include_directories(gn_test_support PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    target_link_libraries(gn_test_support PRIVATE gn_compile_options)
+
+    add_executable(test_smoke
+        tests/t1_core/test_smoke.cpp
+    )
+    target_link_libraries(test_smoke PRIVATE gn_compile_options gn_app gn_test_support)
+    add_test(NAME test_smoke COMMAND test_smoke)
+    set_tests_properties(test_smoke PROPERTIES LABELS "t1_core;core_domain")
+endif()
+
+# ---------------------------------------------------------------------------
+# 5. Build-time Architecture, Isolation & Hygiene Guards
+# ---------------------------------------------------------------------------
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/arch_guards.cmake")

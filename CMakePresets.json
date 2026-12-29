@@ -1,0 +1,122 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Dev Release (Offscreen Fast)",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/_build/dev",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GN_OFFSCREEN_TESTS": "ON"
+      }
+    },
+    {
+      "name": "real-window",
+      "displayName": "Release (Real Window & DPI)",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/_build/real-window",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "GN_OFFSCREEN_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "asan",
+      "displayName": "Core T1 AddressSanitizer",
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/_build/asan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "GN_OFFSCREEN_TESTS": "ON",
+        "GN_ENABLE_ASAN": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "jobs": 0
+    },
+    {
+      "name": "real-window",
+      "configurePreset": "real-window",
+      "jobs": 0
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
+      "jobs": 0
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "dev-t1",
+      "configurePreset": "dev",
+      "filter": {
+        "include": {
+          "label": "t1_core"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "asan-t1",
+      "configurePreset": "asan",
+      "filter": {
+        "include": {
+          "label": "t1_core"
+        }
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8,
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "real-window",
+      "configurePreset": "real-window",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 4,
+        "noTestsAction": "error"
+      }
+    }
+  ]
+}

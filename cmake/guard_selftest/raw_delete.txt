@@ -1,0 +1,1 @@
+void bad(int* p) { delete p; }
