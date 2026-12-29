@@ -1,6 +1,6 @@
 # GlassNote — 活跃迭代路线图（硬控 ≤ 6 KiB）
 
-> 基线：**`v0.2.0`**（Batch 1 无 UI 核心层与原子存储完成，下一步直入 **Batch 2**）· 顶层宪法：[AGENTS.md](AGENTS.md)
+> 基线：**`v0.3.0`**（Batch 2 原生 GPU 液态玻璃引擎与首张可编辑浮窗完成，下一步直入 **Batch 3**）· 顶层宪法：[AGENTS.md](AGENTS.md)
 > 纪律：仅保留当前活跃里程碑，已发版历史由 `CHANGELOG.md` 与 Git Tag 永久留档；每 Batch 必须绿灯提交后再进下一批。
 
 ## 1. SemVer 升位与推送规则
@@ -20,11 +20,11 @@
 - [x] `gn_app`：`NoteManager`（事务归档/恢复与二次确认强删）、`DockStateMachine`（≤16px 吸附 + 防误触默认 180ms + 焦点保护）、`PreferencesBus`（细粒度隔离 + RAII 退订）、`StartupProfiler`。
 - [x] 验收：静态接入 `Catch2` v3.7.1，T1 全量单测与魔鬼边界（3,055 断言 / 18 用例，含断流写盘、坏 JSON 回退、Unicode 路径、负坐标多屏、500 便签/1MB 正文）在 `dev` 与 `asan` 100% 绿灯，独立对抗审查 `0 P0 / 0 P1`，推送 `v0.2.0`。
 
-### Batch 2 · 原生 GPU 液态玻璃引擎与首张可编辑浮窗（→ `v0.3.0`）
-- [ ] `gn_platform`：`WinHandle` RAII、`ScreenBounds`（`PerMonitorV2` 多屏/负坐标/拔屏钳制）、`SystemPrefsObserver`（暗色/减透明/减动效）。
-- [ ] `gn_glass_gfx`：共享单设备 `D2DDeviceHub`、`DCompBackdrop`（`HostBackdropBrush` + 饱和度/模糊 + G2 超椭圆 20px，失焦不发灰）、编译期 HLSL 1px 菲涅尔内高光与光标微光泽、三级降级（含 `WARP`）。
-- [ ] `gn_glass_gfx`：`WindowlessRichEdit`（`MSFTEDIT` `TxDrawD2D` → 纯接口 `ITextSurface`），验证中文拼音 IME、Emoji、撤销/剪贴板。
-- [ ] 验收：首张真液态玻璃浮窗可原生零抖动拖动与打中文；1 窗私有内存 `< 15 MB`、冷启动 `< 100 ms`；回填实测基线并推送 `v0.3.0`。
+### Batch 2 · 原生 GPU 液态玻璃引擎与首张可编辑浮窗（`v0.3.0` 已完成）
+- [x] `gn_platform`：`WinHandle` RAII、`ScreenBounds`（`PerMonitorV2` 多屏/负坐标/拔屏钳制）、`SystemPrefsObserver`（暗色/减透明/减动效）。
+- [x] `gn_glass_gfx`：共享单设备 `D2DDeviceHub`、`DCompBackdrop`（`HostBackdropBrush` + 饱和度/模糊 + G2 超椭圆 20px，失焦不发灰）、编译期 HLSL 1px 菲涅尔内高光与光标微光泽、三级降级（含 `WARP`）。
+- [x] `gn_glass_gfx`：`WindowlessRichEdit`（`MSFTEDIT` `TxDrawD2D` → 纯接口 `ITextSurface`），验证中文拼音 IME、Emoji、LF/CRLF、撤销/剪贴板。
+- [x] 验收：首张真液态玻璃浮窗可原生零抖动拖动与打中文；1 窗私有内存 `6.64 MiB`（`< 15 MB`）、冷启动 `33 ms`（`< 100 ms`）、体积 `383 KiB`、`dev`+`ASan` 100% 绿灯、独立对抗复审 `0 P0 / 0 P1`，回填实测基线并推送 `v0.3.0`。
 
 ### Batch 3 · 交互闭环与贴边防误触胶囊（→ `v0.4.0`）
 - [ ] `gn_ui_kit`：`GlassPillBar`、`GlassButton`、`ToggleSwitch`、`GlassSlider`、`SegmentedPill`、`ToastPill`、1.5px SF 路径图标、`SpringPhysics`。
