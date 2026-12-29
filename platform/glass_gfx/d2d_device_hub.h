@@ -1,6 +1,7 @@
 #pragma once
 
 #include "glass_gfx/glass_types.h"
+#include "glass_gfx/overlay_draw_list.h"
 
 #include <cstdint>
 #include <memory>
@@ -51,9 +52,12 @@ public:
     // Safely notifies all attached windows before teardown and after rebuild (re-entrancy guarded).
     [[nodiscard]] bool handleDeviceLost(std::string& error);
 
-    // Offscreen WARP/GPU rendering helper for T2 contract verification (pixel-exact HLSL output).
+    // Offscreen WARP/GPU rendering helpers for T2 contract verification (pixel-exact HLSL + D2D overlay).
     [[nodiscard]] OffscreenRenderResult renderOffscreenGlass(
         const GlassFrameInput& frame) const;
+    [[nodiscard]] OffscreenRenderResult renderOffscreenGlassWithOverlay(
+        const GlassFrameInput& frame,
+        const OverlayDrawList& overlay) const;
 
     // Internal accessor for platform/glass_gfx peers only (opaque in public header).
     [[nodiscard]] Impl* internalImpl() noexcept { return impl_.get(); }

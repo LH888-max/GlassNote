@@ -179,6 +179,9 @@ if(WIN32)
         platform/glass_gfx/glass_gfx_module.cpp
         platform/glass_gfx/glass_types.h
         platform/glass_gfx/glass_types.cpp
+        platform/glass_gfx/overlay_draw_list.h
+        platform/glass_gfx/overlay_renderer_internal.h
+        platform/glass_gfx/overlay_renderer.cpp
         platform/glass_gfx/d2d_device_hub.h
         platform/glass_gfx/d2d_device_hub_internal.h
         platform/glass_gfx/d2d_device_hub.cpp
@@ -192,7 +195,9 @@ if(WIN32)
         platform/glass_gfx/windowless_rich_edit_internal.h
         platform/glass_gfx/windowless_rich_edit.cpp
         platform/glass_gfx/glass_window.h
+        platform/glass_gfx/glass_window_internal.h
         platform/glass_gfx/glass_window.cpp
+        platform/glass_gfx/glass_window_proc.cpp
         "${GN_SHADER_VS_HDR}"
         "${GN_SHADER_PS_HDR}"
     )
@@ -212,6 +217,15 @@ endif()
 add_library(gn_ui_kit STATIC
     ui/kit/theme_tokens.h
     ui/kit/theme_tokens.cpp
+    ui/kit/ui_geometry.h
+    ui/kit/ui_geometry.cpp
+    ui/kit/spring_physics.h
+    ui/kit/spring_physics.cpp
+    ui/kit/ui_draw_list.h
+    ui/kit/vector_icons.h
+    ui/kit/vector_icons.cpp
+    ui/kit/ui_primitives.h
+    ui/kit/ui_primitives.cpp
 )
 target_include_directories(gn_ui_kit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 target_link_libraries(gn_ui_kit PUBLIC gn_domain gn_app PRIVATE gn_compile_options)
@@ -219,6 +233,11 @@ target_link_libraries(gn_ui_kit PUBLIC gn_domain gn_app PRIVATE gn_compile_optio
 add_library(gn_ui_note STATIC
     ui/note/note_module.h
     ui/note/note_module.cpp
+    ui/note/note_text_helpers.h
+    ui/note/note_text_helpers.cpp
+    ui/note/note_chrome_controller.h
+    ui/note/note_chrome_controller.cpp
+    ui/note/note_chrome_draw.cpp
 )
 target_include_directories(gn_ui_note PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 target_link_libraries(gn_ui_note PUBLIC gn_ui_kit PRIVATE gn_compile_options)
@@ -226,6 +245,8 @@ target_link_libraries(gn_ui_note PUBLIC gn_ui_kit PRIVATE gn_compile_options)
 add_library(gn_ui_dock STATIC
     ui/dock/dock_module.h
     ui/dock/dock_module.cpp
+    ui/dock/dock_capsule_controller.h
+    ui/dock/dock_capsule_controller.cpp
 )
 target_include_directories(gn_ui_dock PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 target_link_libraries(gn_ui_dock PUBLIC gn_ui_kit PRIVATE gn_compile_options)
@@ -254,6 +275,8 @@ configure_file(
 add_executable(GlassNote WIN32
     ui/shell/glass_style_adapter.h
     ui/shell/glass_style_adapter.cpp
+    ui/shell/note_window_host.h
+    ui/shell/note_window_host.cpp
     ui/shell/main.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
 )
@@ -336,11 +359,33 @@ if(GN_BUILD_TESTS)
             ui/shell/glass_style_adapter.h
             ui/shell/glass_style_adapter.cpp
             tests/t2_ui/test_glass_gfx.cpp
+            tests/t2_ui/test_ui_kit.cpp
+            tests/t2_ui/test_ui_note.cpp
+            tests/t2_ui/test_ui_dock.cpp
         )
-        target_link_libraries(gn_tests_t2_ui PRIVATE gn_compile_options gn_app gn_platform gn_glass_gfx gn_ui_kit gn_test_support gn_catch2)
+        target_link_libraries(gn_tests_t2_ui PRIVATE
+            gn_compile_options
+            gn_app
+            gn_platform
+            gn_glass_gfx
+            gn_ui_kit
+            gn_ui_note
+            gn_ui_dock
+            gn_test_support
+            gn_catch2
+        )
 
         add_test(NAME test_glass_gfx COMMAND gn_tests_t2_ui "[glass_gfx]")
         set_tests_properties(test_glass_gfx PROPERTIES LABELS "t2_ui;glass_gfx")
+
+        add_test(NAME test_ui_kit COMMAND gn_tests_t2_ui "[ui_kit]")
+        set_tests_properties(test_ui_kit PROPERTIES LABELS "t2_ui;ui_kit")
+
+        add_test(NAME test_ui_note COMMAND gn_tests_t2_ui "[ui_note]")
+        set_tests_properties(test_ui_note PROPERTIES LABELS "t2_ui;ui_note")
+
+        add_test(NAME test_ui_dock COMMAND gn_tests_t2_ui "[ui_dock]")
+        set_tests_properties(test_ui_dock PROPERTIES LABELS "t2_ui;ui_dock")
     endif()
 endif()
 

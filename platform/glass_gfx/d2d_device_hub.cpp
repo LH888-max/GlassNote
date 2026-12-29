@@ -1,4 +1,5 @@
 #include "glass_gfx/d2d_device_hub_internal.h"
+#include "glass_gfx/overlay_renderer_internal.h"
 
 #include "liquid_glass_ps.h"
 #include "liquid_glass_vs.h"
@@ -354,6 +355,12 @@ bool D2DDeviceHub::handleDeviceLost(std::string& error) {
 }
 
 OffscreenRenderResult D2DDeviceHub::renderOffscreenGlass(const GlassFrameInput& frame) const {
+    return renderOffscreenGlassWithOverlay(frame, {});
+}
+
+OffscreenRenderResult D2DDeviceHub::renderOffscreenGlassWithOverlay(
+    const GlassFrameInput& frame,
+    const OverlayDrawList& overlay) const {
     OffscreenRenderResult res{};
     if (!isInitialized()) {
         res.error = "D2DDeviceHub not initialized";
@@ -387,12 +394,41 @@ OffscreenRenderResult D2DDeviceHub::renderOffscreenGlass(const GlassFrameInput& 
         return res;
     }
 
-    // Measure pure HLSL shader draw + GPU flush (excluding staging texture allocation & CPU copy).
     const auto t0 = std::chrono::steady_clock::now();
     if (!impl_->drawGlassSurface(rtv.Get(), frame)) {
         res.error = "drawGlassSurface failed";
         return res;
     }
+
+    if (!overlay.empty()) {
+        Microsoft::WRL::ComPtr<IDXGISurface> dxgiSurface;
+        Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2dCtx;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> targetBmp;
+        if (FAILED(hr = renderTex.As(&dxgiSurface))
+            || FAILED(hr = impl_->d2dDevice->CreateDeviceContext(
+                D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dCtx.GetAddressOf()))) {
+            res.error = hrMessage("CreateOverlayD2DContext", hr);
+            return res;
+        }
+        const D2D1_BITMAP_PROPERTIES1 bmpProps = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if (FAILED(hr = d2dCtx->CreateBitmapFromDxgiSurface(dxgiSurface.Get(), &bmpProps, targetBmp.GetAddressOf()))) {
+            res.error = hrMessage("CreateBitmapFromDxgiSurface", hr);
+            return res;
+        }
+        d2dCtx->SetTarget(targetBmp.Get());
+        d2dCtx->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
+        d2dCtx->BeginDraw();
+        OverlayRenderer overlayRenderer;
+        overlayRenderer.draw(
+            d2dCtx.Get(), impl_->d2dFactory.Get(), impl_->dwriteFactory.Get(), overlay, frame.dpiScale);
+        if (FAILED(hr = d2dCtx->EndDraw())) {
+            res.error = hrMessage("OverlayD2D::EndDraw", hr);
+            return res;
+        }
+    }
+
     impl_->d3dContext->Flush();
     const auto t1 = std::chrono::steady_clock::now();
     res.renderDurationMs = std::chrono::duration<double, std::milli>(t1 - t0).count();

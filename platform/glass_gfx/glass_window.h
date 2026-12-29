@@ -4,6 +4,7 @@
 #include "domain/note_types.h"
 #include "glass_gfx/d2d_device_hub.h"
 #include "glass_gfx/glass_types.h"
+#include "glass_gfx/overlay_draw_list.h"
 #include "glass_gfx/text_surface.h"
 
 #include <cstdint>
@@ -34,9 +35,21 @@ struct GlassWindowConfig {
 struct GlassWindowCallbacks {
     std::function<void(std::string_view utf8)> onTextChanged;
     std::function<void(domain::RectI physBounds, float dpiScale)> onBoundsChanged;
+    std::function<void(domain::RectI physBounds, float dpiScale)> onDragMoveEnded;
+    std::function<void(int32_t widthPx, int32_t heightPx, float dpiScale)> onViewportChanged;
     std::function<void(bool focused)> onFocusChanged;
     std::function<void(bool hovering)> onHoverChanged;
     std::function<void()> onTopBarDoubleClicked;
+
+    // Interactive chrome overlay hooks (logical DIPs). Return true if consumed.
+    std::function<bool(float dipX, float dipY)> onHitTestInteractive;
+    std::function<bool(float dipX, float dipY)> onPointerMove;
+    std::function<bool(float dipX, float dipY)> onPointerDown;
+    std::function<bool(float dipX, float dipY)> onPointerUp;
+    std::function<bool(uint32_t vkCode, bool ctrlDown, bool shiftDown)> onKeyDown;
+    // Driven only while active; returning false immediately kills animation timer (0 idle timers).
+    std::function<bool(float dtSec)> onAnimationTick;
+
     // Fired on WM_QUERYENDSESSION: flush data only (do NOT quit; shutdown may be cancelled).
     std::function<void()> onSessionEnding;
     // Fired on WM_CLOSE or confirmed WM_ENDSESSION: flush and exit/destroy.
@@ -49,6 +62,8 @@ struct GlassWindowCallbacks {
 // Pure C++20 native Liquid Glass floating window facade (hides HWND/DComp/MSFTEDIT via PImpl).
 class GlassNoteWindow final {
 public:
+    struct Impl;
+
     GlassNoteWindow();
     ~GlassNoteWindow();
 
@@ -67,15 +82,27 @@ public:
 
     void show(bool activate = true);
     void hide();
+    void blurFocus() noexcept;
+
     void setStyle(const GlassSurfaceStyle& style);
     void setOpacity(float opacity);
     void setAlwaysOnTop(bool alwaysOnTop);
+    void setShowInTaskbar(bool showInTaskbar);
     void setBoundsPhysical(domain::RectI physBounds);
+    void setMinMaxSizeDip(domain::SizeI minSizeDip, domain::SizeI maxSizeDip);
+    void setOverlayDrawList(OverlayDrawList list, bool repaint = true);
+    void setEditorVisible(bool visible);
+    void setDragAndResizeEnabled(bool dragEnabled, bool resizeEnabled);
+    void setTopDragHintVisible(bool visible);
     void requestRepaint();
 
     // Schedules a single-shot timer (immediately kills itself when fired; 0 polling timers).
     void scheduleOneShot(uint32_t delayMs, std::function<void()> callback);
     void cancelOneShot() noexcept;
+
+    // Starts/stops on-demand ~60Hz animation loop (auto-stops when onAnimationTick returns false).
+    void startAnimationLoop();
+    void stopAnimationLoop() noexcept;
 
     [[nodiscard]] ITextSurface* textSurface() noexcept;
     [[nodiscard]] domain::RectI boundsPhysical() const noexcept;
@@ -86,13 +113,12 @@ public:
     [[nodiscard]] uint32_t activeTimerCount() const noexcept;
 
 private:
-    struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
 class GlassEventLoop final {
 public:
-    static int run();
+    static int run(std::function<void()> onAfterDispatch = {});
     static void postQuit(int exitCode = 0) noexcept;
 };
 

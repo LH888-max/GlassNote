@@ -9,11 +9,14 @@ BackdropTier preferredBackdropTier() noexcept {
     return BackdropTier::DirectComposition;
 }
 
-int GlassEventLoop::run() {
+int GlassEventLoop::run(std::function<void()> onAfterDispatch) {
     MSG msg{};
     while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
+        if (onAfterDispatch) {
+            onAfterDispatch();
+        }
     }
     return static_cast<int>(msg.wParam);
 }

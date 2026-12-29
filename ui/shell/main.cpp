@@ -1,14 +1,14 @@
 #include "app/app_module.h"
 #include "app/note_manager.h"
+#include "app/preferences_bus.h"
 #include "app/startup_profiler.h"
 #include "dock/dock_module.h"
 #include "domain/clock.h"
 #include "glass_gfx/d2d_device_hub.h"
 #include "glass_gfx/glass_window.h"
-#include "kit/theme_tokens.h"
 #include "note/note_module.h"
 #include "panels/panels_module.h"
-#include "shell/glass_style_adapter.h"
+#include "shell/note_window_host.h"
 #include "storage/archive_store.h"
 #include "storage/cached_preferences.h"
 #include "storage/data_paths.h"
@@ -22,8 +22,7 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <functional>
-#include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,25 +62,6 @@ const char* tierName(gn::gfx::BackdropTier tier) noexcept {
     return "Unknown";
 }
 
-// Clamps every active note using DPI-aware physical+DIP bounds (never mixes DIP size with physical workArea).
-size_t clampAllActiveNotesDpiAware(
-    gn::app::NoteManager& noteManager,
-    const gn::domain::DisplayLayout& displays) {
-    if (displays.empty()) {
-        return 0;
-    }
-    std::vector<gn::domain::NoteModel> snapshot = noteManager.activeNotes();
-    size_t clampedCount = 0;
-    for (auto& note : snapshot) {
-        if (gn::platform::ScreenBounds::clampNoteBoundsToDisplay(note, displays)) {
-            if (noteManager.updateBounds(note.id, note.bounds)) {
-                ++clampedCount;
-            }
-        }
-    }
-    return clampedCount;
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -105,6 +85,7 @@ int main(int argc, char** argv) {
     const gn::storage::DataPaths paths = gn::storage::resolveDataPaths();
     gn::storage::CachedPreferences prefs(paths.settingsFile, fileOps);
     (void)prefs.load();
+    gn::app::PreferencesBus prefsBus(prefs);
 
     gn::storage::JsonNoteRepository noteRepo(paths.notesFile, fileOps);
     gn::storage::JsonArchiveStore archiveStore(paths.archiveFile, fileOps);
@@ -112,30 +93,17 @@ int main(int argc, char** argv) {
 
     gn::platform::ScreenBounds screenBounds;
     const gn::domain::DisplayLayout displays = screenBounds.queryDisplayLayout();
-    (void)noteManager.load(nullptr);
-    (void)clampAllActiveNotesDpiAware(noteManager, displays);
+    (void)noteManager.load(&displays);
     profiler.mark("core_loaded");
 
-    std::string activeNoteId;
     if (noteManager.activeNotes().empty()) {
-        auto welcome = noteManager.createNote(
+        (void)noteManager.createNote(
             "GlassNote",
             "欢迎使用 GlassNote 液态玻璃便签\r\n"
-            "• 拖动顶部即可原生零抖动移动\r\n"
-            "• 双击顶部切换置顶状态\r\n"
-            "• 支持中文拼音 IME、Emoji ✨ 与自动防抖保存",
-            nullptr);
-        if (const auto* primary = displays.primaryMonitor(); primary != nullptr) {
-            const int32_t offsetPx = gn::platform::ScreenBounds::dipToPx(
-                static_cast<float>(gn::domain::limits::kDefaultNoteOriginDip), primary->dpiScale);
-            welcome.bounds.x = primary->workArea.left() + offsetPx;
-            welcome.bounds.y = primary->workArea.top() + offsetPx;
-            (void)gn::platform::ScreenBounds::clampNoteBoundsToDisplay(welcome, displays);
-            (void)noteManager.updateBounds(welcome.id, welcome.bounds);
-        }
-        activeNoteId = welcome.id;
-    } else {
-        activeNoteId = noteManager.activeNotes().front().id;
+            "• 悬停 120ms 浮现顶部控制胶囊（配色/透明/字体/清单/贴边/归档）\r\n"
+            "• 拖近屏边缘 ≤16px 自动弹簧收起为 7px 色光胶囊\r\n"
+            "• 双击顶部置顶 · Esc 逐级关闭弹层/失焦",
+            &displays);
     }
 
     // 2. Shared Single GPU Device Hub (D3D11 + D2D1 + DWrite + DComp + HLSL)
@@ -147,184 +115,140 @@ int main(int argc, char** argv) {
     }
     profiler.mark("gpu_hub_ready");
 
-    // 3. System Theme / Accessibility Preferences & Optical Style
+    // 3. Multi-Note Floating Host Collection (sharing single D2DDeviceHub)
     gn::platform::SystemPrefsObserver sysPrefs;
-    const auto computeOpacity = [&](bool active) -> float {
-        const auto* note = noteManager.findActive(activeNoteId);
-        const auto& settings = prefs.get();
-        if (note == nullptr) {
-            return settings.activeOpacity;
+    std::vector<std::unique_ptr<gn::shell::NoteWindowHost>> hosts;
+    std::vector<std::unique_ptr<gn::shell::NoteWindowHost>> retiredHosts;
+    std::string taskbarOwnerId;
+    bool firstFrameLogged = false;
+
+    gn::shell::ShellHostServices services{};
+    services.clock = &clock;
+    services.noteManager = &noteManager;
+    services.prefs = &prefs;
+    services.prefsBus = &prefsBus;
+    services.sysPrefs = &sysPrefs;
+    services.screenBounds = &screenBounds;
+    services.deviceHub = &deviceHub;
+    services.forceSolidTier3 = opts.forceSolidTier3;
+    services.exitAfterFirstFrame = opts.exitAfterFirstFrame;
+
+    auto drainRetiredHosts = [&]() {
+        if (retiredHosts.empty()) return;
+        for (auto& h : retiredHosts) {
+            h->destroy();
         }
-        return (active || !settings.fadeWhenInactive)
-            ? gn::domain::effectiveActiveOpacity(*note, settings)
-            : gn::domain::effectiveInactiveOpacity(*note, settings);
+        retiredHosts.clear();
     };
 
-    const auto computeStyle = [&](bool active, std::optional<gn::gfx::BackdropTier> tierOverride = std::nullopt)
-        -> gn::gfx::GlassSurfaceStyle {
-        const auto* note = noteManager.findActive(activeNoteId);
-        const auto& settings = prefs.get();
-        const auto& sys = sysPrefs.current();
-
-        const bool dark = gn::platform::resolveEffectiveDarkMode(settings.themeMode, sys);
-        const bool reduceTrans = gn::platform::resolveEffectiveReduceTransparency(
-            settings.reduceTransparencyOverride, sys);
-        const auto caps = deviceHub.capabilities();
-        const auto tier = tierOverride.value_or(gn::gfx::resolveBackdropTier(
-            caps.directComposition || caps.hostBackdropBrush,
-            caps.hostBackdropBrush,
-            reduceTrans,
-            sys.highContrastEnabled,
-            opts.forceSolidTier3));
-
-        const gn::ui::kit::ThemeTokens tokens = gn::ui::kit::defaultThemeTokens(dark);
-        const gn::domain::NoteTint tint = note != nullptr ? note->tint : settings.defaultTint;
-        return gn::shell::makeGlassSurfaceStyle(tokens, tint, tier, computeOpacity(active));
-    };
-
-    const auto* initialNote = noteManager.findActive(activeNoteId);
-    gn::gfx::GlassWindowConfig winCfg{};
-    winCfg.windowTitle = "GlassNote";
-    winCfg.alwaysOnTop = initialNote != nullptr && initialNote->alwaysOnTop;
-    winCfg.showInTaskbar = true;
-    winCfg.initialPhysicalBounds = (initialNote != nullptr)
-        ? gn::platform::ScreenBounds::computeInitialPhysicalBounds(*initialNote, displays)
-        : gn::domain::RectI{
-              gn::domain::limits::kDefaultNoteOriginDip,
-              gn::domain::limits::kDefaultNoteOriginDip,
-              gn::domain::limits::kDefaultNoteWidthDip,
-              gn::domain::limits::kDefaultNoteHeightDip};
-
-    gn::gfx::GlassNoteWindow window;
-    std::function<void()> scheduleSaveIfNeeded;
-    scheduleSaveIfNeeded = [&]() {
-        if (const auto dueMs = noteManager.nextSaveDueInMs()) {
-            // Pad by Win32 timer resolution (+16ms) and always re-check after tick() for early wakeups / retries.
-            const uint32_t delayMs = static_cast<uint32_t>(std::min<uint64_t>(*dueMs + 16u, 60000u));
-            window.scheduleOneShot(delayMs, [&]() {
-                (void)noteManager.tick();
-                scheduleSaveIfNeeded();
-            });
-        }
-    };
-
-    bool windowFocused = !opts.exitAfterFirstFrame;
-    bool windowHovering = false;
-    const auto refreshVisualStyle = [&]() {
-        const auto desiredStyle = computeStyle(windowFocused || windowHovering);
-        window.setStyle(desiredStyle);
-        if (window.activeTier() != desiredStyle.tier) {
-            window.setStyle(computeStyle(windowFocused || windowHovering, window.activeTier()));
-        }
-    };
-    const auto refreshVisualOpacity = [&]() {
-        window.setOpacity(computeOpacity(windowFocused || windowHovering));
-    };
-
-    gn::gfx::GlassWindowCallbacks callbacks{};
-    callbacks.onTextChanged = [&](std::string_view utf8) {
-        if (noteManager.updateContent(activeNoteId, std::string(utf8))) {
-            scheduleSaveIfNeeded();
-        }
-    };
-    callbacks.onBoundsChanged = [&](gn::domain::RectI physBounds, float dpiScale) {
-        const auto dipSize = gn::platform::ScreenBounds::physicalSizeToDip(
-            {physBounds.width, physBounds.height}, dpiScale);
-        if (noteManager.updateBounds(activeNoteId, {physBounds.x, physBounds.y, dipSize.width, dipSize.height})) {
-            scheduleSaveIfNeeded();
-        }
-    };
-    callbacks.onFocusChanged = [&](bool focused) {
-        windowFocused = focused;
-        refreshVisualOpacity();
-    };
-    callbacks.onHoverChanged = [&](bool hovering) {
-        windowHovering = hovering;
-        refreshVisualOpacity();
-    };
-    callbacks.onTopBarDoubleClicked = [&]() {
-        if (const auto* note = noteManager.findActive(activeNoteId)) {
-            const bool nextTop = !note->alwaysOnTop;
-            if (noteManager.updateAlwaysOnTop(activeNoteId, nextTop)) {
-                window.setAlwaysOnTop(nextTop);
-                scheduleSaveIfNeeded();
-            }
-        }
-    };
-    callbacks.onSystemPrefsChanged = [&]() {
-        if (sysPrefs.refresh()) {
-            refreshVisualStyle();
-        }
-    };
-    callbacks.onDisplayChanged = [&]() {
+    auto spawnHostForNote = [&](const std::string& id, bool activate) -> bool {
         const auto freshDisplays = screenBounds.queryDisplayLayout();
-        if (clampAllActiveNotesDpiAware(noteManager, freshDisplays) > 0) {
-            if (const auto* note = noteManager.findActive(activeNoteId)) {
-                window.setBoundsPhysical(
-                    gn::platform::ScreenBounds::computeInitialPhysicalBounds(*note, freshDisplays));
-            }
-            scheduleSaveIfNeeded();
+        const bool isTaskbarOwner = hosts.empty();
+        hosts.push_back(std::make_unique<gn::shell::NoteWindowHost>(id, services));
+        std::string winErr;
+        if (!hosts.back()->createAndShow(freshDisplays, isTaskbarOwner, activate, winErr)) {
+            hosts.pop_back();
+            std::fprintf(stderr, "GlassNote window create failed: %s\n", winErr.c_str());
+            return false;
+        }
+        if (isTaskbarOwner) {
+            taskbarOwnerId = id;
+        }
+        return true;
+    };
+
+    auto retireHostById = [&](std::string_view noteId) {
+        const std::string idCopy(noteId);
+        auto it = std::find_if(hosts.begin(), hosts.end(),
+            [&idCopy](const auto& h) { return h->noteId() == idCopy; });
+        if (it != hosts.end()) {
+            (*it)->window().cancelOneShot();
+            (*it)->window().stopAnimationLoop();
+            (*it)->window().hide();
+            retiredHosts.push_back(std::move(*it));
+            hosts.erase(it);
+        }
+        if (!hosts.empty() && taskbarOwnerId == idCopy) {
+            taskbarOwnerId = hosts.front()->noteId();
+            hosts.front()->window().setShowInTaskbar(true);
+        }
+        if (hosts.empty()) {
+            (void)noteManager.flushNow();
+            gn::gfx::GlassEventLoop::postQuit(0);
         }
     };
-    callbacks.onSessionEnding = [&]() {
-        (void)noteManager.flushNow();
+
+    services.onCreateNewNoteRequested = [&]() {
+        const auto freshDisplays = screenBounds.queryDisplayLayout();
+        const auto created = noteManager.createNote("GlassNote", "", &freshDisplays);
+        (void)spawnHostForNote(created.id, true);
     };
-    callbacks.onCloseRequested = [&]() {
-        window.cancelOneShot();
-        (void)noteManager.flushNow();
-        gn::gfx::GlassEventLoop::postQuit(0);
+    services.onArchiveRequested = [&](std::string_view noteId) {
+        const std::string idCopy(noteId);
+        std::string archiveErr;
+        if (!noteManager.archiveNote(idCopy, archiveErr)) {
+            return;
+        }
+        retireHostById(idCopy);
+        if (!hosts.empty()) {
+            hosts.front()->showToast("已移入归档箱");
+        }
     };
-    callbacks.onFirstFramePresented = [&]() {
+    services.onCloseRequested = [&](std::string_view noteId) {
+        const std::string idCopy(noteId);
+        retireHostById(idCopy);
+    };
+    services.onGlobalSettingsChanged = [&]() {
+        for (auto& host : hosts) {
+            host->handleSystemPrefsChanged();
+        }
+    };
+    services.onFirstFramePresented = [&](gn::gfx::GlassNoteWindow& win) {
+        if (firstFrameLogged) return;
+        firstFrameLogged = true;
         profiler.mark("first_frame");
         if (opts.profileStartup) {
             const auto metrics = gn::platform::queryCurrentProcessMetrics();
             std::printf(
                 "%s\n"
                 "metrics: private_mib=%.2f working_set_mib=%.2f gdi=%u user=%u handles=%u "
-                "frame_ms=%.3f timers=%u tier=%s host_backdrop=%d dpi=%.2f\n",
+                "frame_ms=%.3f timers=%u tier=%s host_backdrop=%d dpi=%.2f windows=%zu\n",
                 profiler.formatSummary().c_str(),
                 metrics.privateMiB(),
                 metrics.workingSetMiB(),
                 metrics.gdiObjects,
                 metrics.userObjects,
                 metrics.handleCount,
-                window.lastFrameDurationMs(),
-                window.activeTimerCount(),
-                tierName(window.activeTier()),
-                window.isUsingHostBackdrop() ? 1 : 0,
-                window.dpiScale());
+                win.lastFrameDurationMs(),
+                win.activeTimerCount(),
+                tierName(win.activeTier()),
+                win.isUsingHostBackdrop() ? 1 : 0,
+                win.dpiScale(),
+                hosts.size());
             std::fflush(stdout);
         }
         if (opts.exitAfterFirstFrame) {
-            window.cancelOneShot();
             (void)noteManager.flushNow();
             gn::gfx::GlassEventLoop::postQuit(0);
         }
     };
 
-    const auto initialStyle = computeStyle(windowFocused);
-    if (!window.create(deviceHub, winCfg, initialStyle, std::move(callbacks), err)) {
-        std::fprintf(stderr, "GlassNote window create failed: %s\n", err.c_str());
-        return 3;
-    }
-    if (window.activeTier() != initialStyle.tier) {
-        window.setStyle(computeStyle(windowFocused, window.activeTier()));
+    const auto initialSnapshot = noteManager.activeNotes();
+    for (size_t i = 0; i < initialSnapshot.size(); ++i) {
+        const bool activate = (i == 0) && !opts.exitAfterFirstFrame;
+        if (!spawnHostForNote(initialSnapshot[i].id, activate)) {
+            return 3;
+        }
+        if (opts.exitAfterFirstFrame && firstFrameLogged) {
+            break;
+        }
     }
     profiler.mark("window_created");
 
-    if (auto* surface = window.textSurface(); surface != nullptr && initialNote != nullptr) {
-        surface->setFont(gn::domain::effectiveFont(*initialNote, prefs.get()));
-        surface->setTextUtf8(initialNote->content);
-    }
-
-    // Persist newly created welcome note or startup display-clamped bounds via debounced save.
-    if (!opts.exitAfterFirstFrame) {
-        scheduleSaveIfNeeded();
-    }
-
-    window.show(!opts.exitAfterFirstFrame);
-    const int exitCode = gn::gfx::GlassEventLoop::run();
-    window.destroy();
+    const int exitCode = gn::gfx::GlassEventLoop::run(drainRetiredHosts);
+    for (auto& host : hosts) host->destroy();
+    drainRetiredHosts();
+    hosts.clear();
     (void)noteManager.flushNow();
     deviceHub.shutdown();
     return exitCode;
