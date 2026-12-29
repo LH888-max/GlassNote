@@ -20,7 +20,11 @@ public:
 
 private:
     std::filesystem::path dir_;
+#ifdef _WIN32
+    std::wstring prevEnvValue_;
+#else
     std::string prevEnvValue_;
+#endif
     bool hadPrevEnv_ = false;
     bool valid_ = false;
 };
