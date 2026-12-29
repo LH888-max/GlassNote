@@ -1,6 +1,6 @@
 # GlassNote — 活跃迭代路线图（硬控 ≤ 6 KiB）
 
-> 基线：**`v0.3.0`**（Batch 2 原生 GPU 液态玻璃引擎与首张可编辑浮窗完成，下一步直入 **Batch 3**）· 顶层宪法：[AGENTS.md](AGENTS.md)
+> 基线：**`v0.4.0`**（Batch 3 交互闭环、液态玻璃原语与贴边防误触胶囊完成，下一步直入 **Batch 4**）· 顶层宪法：[AGENTS.md](AGENTS.md)
 > 纪律：仅保留当前活跃里程碑，已发版历史由 `CHANGELOG.md` 与 Git Tag 永久留档；每 Batch 必须绿灯提交后再进下一批。
 
 ## 1. SemVer 升位与推送规则
@@ -26,11 +26,11 @@
 - [x] `gn_glass_gfx`：`WindowlessRichEdit`（`MSFTEDIT` `TxDrawD2D` → 纯接口 `ITextSurface`），验证中文拼音 IME、Emoji、LF/CRLF、撤销/剪贴板。
 - [x] 验收：首张真液态玻璃浮窗可原生零抖动拖动与打中文；1 窗私有内存 `6.64 MiB`（`< 15 MB`）、冷启动 `33 ms`（`< 100 ms`）、体积 `383 KiB`、`dev`+`ASan` 100% 绿灯、独立对抗复审 `0 P0 / 0 P1`，回填实测基线并推送 `v0.3.0`。
 
-### Batch 3 · 交互闭环与贴边防误触胶囊（→ `v0.4.0`）
-- [ ] `gn_ui_kit`：`GlassPillBar`、`GlassButton`、`ToggleSwitch`、`GlassSlider`、`SegmentedPill`、`ToastPill`、1.5px SF 路径图标、`SpringPhysics`。
-- [ ] `gn_ui_note`：静息 0 按钮 → 悬停 120ms 浮现胶囊、双击置顶、6 色/双透明度/独立字体弹出层、失焦淡化、待办清单与等宽块。
-- [ ] `gn_ui_dock`：贴边吸附、7px 色光胶囊、可配延迟弹簧展开与移出自动收起。
-- [ ] 验收：T2 WARP 离屏契约全绿（6 色 × 双主题 WCAG ≥ 4.5:1、0 截断重叠、防误触状态机），推送 `v0.4.0`。
+### Batch 3 · 交互闭环与贴边防误触胶囊（`v0.4.0` 已完成）
+- [x] `gn_ui_kit`：`GlassPillBar`、`GlassButton`、`ToggleSwitch`、`GlassSlider`、`SegmentedPill`、`ToastPill`、1.5px SF 路径图标、`SpringPhysics` 与零缺陷布局审计器。
+- [x] `gn_ui_note`：静息 0 按钮 → 悬停 120ms 浮现胶囊、双击置顶、6 色/双透明度/独立字体弹出层、失焦淡化、IME 安全 `Esc` 链、待办清单与等宽块。
+- [x] `gn_ui_dock`：贴边吸附、7px 色光胶囊、可配延迟弹簧展开、焦点保护与移出自动收起。
+- [x] 验收：T1+T2 `10/10` 契约全绿（`dev`+`ASan`，含 6 色 × 双主题 WCAG ≥ 4.5:1、0 截断重叠、高 DPI `OverlayRenderer` 像素对齐与防误触状态机）、冷启动 `41 ms` / 1 窗 `7.18 MiB` / 体积 `500 KiB` / 独立对抗复审 `0 P0 / 0 P1`，推送 `v0.4.0`。
 
 ### Batch 4 · 归档箱、极简设置、托盘玻璃菜单与系统集成（→ `v0.5.0`）
 - [ ] `gn_ui_panels`：虚拟化归档箱（支持千条、搜索、恢复、二次确认清除默认「取消」）+ macOS Unified Panel 极简设置窗。
