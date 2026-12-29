@@ -132,19 +132,79 @@ target_link_libraries(gn_app PUBLIC gn_domain gn_storage PRIVATE gn_compile_opti
 # ---------------------------------------------------------------------------
 # 2. Platform & GPU Liquid Glass Layer (platform/) — Sole Win32/D2D/DComp zone
 # ---------------------------------------------------------------------------
-add_library(gn_platform STATIC
-    platform/win32/platform_module.h
-    platform/win32/platform_module.cpp
-)
-target_include_directories(gn_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform")
-target_link_libraries(gn_platform PUBLIC gn_domain PRIVATE gn_compile_options)
+if(WIN32)
+    add_library(gn_platform STATIC
+        platform/win32/platform_module.h
+        platform/win32/platform_module.cpp
+        platform/win32/win_handle.h
+        platform/win32/screen_bounds.h
+        platform/win32/screen_bounds.cpp
+        platform/win32/system_prefs_observer.h
+        platform/win32/system_prefs_observer.cpp
+        platform/win32/process_metrics.h
+        platform/win32/process_metrics.cpp
+    )
+    target_include_directories(gn_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform")
+    target_link_libraries(gn_platform PUBLIC gn_domain PRIVATE gn_compile_options user32 gdi32 advapi32 psapi)
 
-add_library(gn_glass_gfx STATIC
-    platform/glass_gfx/glass_gfx_module.h
-    platform/glass_gfx/glass_gfx_module.cpp
-)
-target_include_directories(gn_glass_gfx PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform")
-target_link_libraries(gn_glass_gfx PUBLIC gn_domain gn_platform PRIVATE gn_compile_options)
+    find_program(GN_FXC_EXECUTABLE fxc)
+    if(NOT GN_FXC_EXECUTABLE)
+        message(FATAL_ERROR "fxc.exe not found in PATH; initialize Windows SDK environment before configuring.")
+    endif()
+
+    set(GN_SHADER_SRC "${CMAKE_CURRENT_SOURCE_DIR}/platform/glass_gfx/shaders/liquid_glass.hlsl")
+    set(GN_SHADER_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    set(GN_SHADER_VS_HDR "${GN_SHADER_OUT_DIR}/liquid_glass_vs.h")
+    set(GN_SHADER_PS_HDR "${GN_SHADER_OUT_DIR}/liquid_glass_ps.h")
+
+    add_custom_command(
+        OUTPUT "${GN_SHADER_VS_HDR}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${GN_SHADER_OUT_DIR}"
+        COMMAND "${GN_FXC_EXECUTABLE}" /nologo /T vs_4_0 /E VSMain /O3 /Fh "${GN_SHADER_VS_HDR}" /Vn kLiquidGlassVsBytecode "${GN_SHADER_SRC}"
+        DEPENDS "${GN_SHADER_SRC}"
+        COMMENT "Compiling HLSL vertex shader liquid_glass.hlsl (vs_4_0)"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${GN_SHADER_PS_HDR}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${GN_SHADER_OUT_DIR}"
+        COMMAND "${GN_FXC_EXECUTABLE}" /nologo /T ps_4_0 /E PSMain /O3 /Fh "${GN_SHADER_PS_HDR}" /Vn kLiquidGlassPsBytecode "${GN_SHADER_SRC}"
+        DEPENDS "${GN_SHADER_SRC}"
+        COMMENT "Compiling HLSL pixel shader liquid_glass.hlsl (ps_4_0)"
+        VERBATIM
+    )
+
+    add_library(gn_glass_gfx STATIC
+        platform/glass_gfx/glass_gfx_module.h
+        platform/glass_gfx/glass_gfx_module.cpp
+        platform/glass_gfx/glass_types.h
+        platform/glass_gfx/glass_types.cpp
+        platform/glass_gfx/d2d_device_hub.h
+        platform/glass_gfx/d2d_device_hub_internal.h
+        platform/glass_gfx/d2d_device_hub.cpp
+        platform/glass_gfx/dcomp_effects_internal.h
+        platform/glass_gfx/dcomp_effects.cpp
+        platform/glass_gfx/dcomp_backdrop_internal.h
+        platform/glass_gfx/dcomp_backdrop.cpp
+        platform/glass_gfx/text_surface.h
+        platform/glass_gfx/rich_edit_host_internal.h
+        platform/glass_gfx/rich_edit_host.cpp
+        platform/glass_gfx/windowless_rich_edit_internal.h
+        platform/glass_gfx/windowless_rich_edit.cpp
+        platform/glass_gfx/glass_window.h
+        platform/glass_gfx/glass_window.cpp
+        "${GN_SHADER_VS_HDR}"
+        "${GN_SHADER_PS_HDR}"
+    )
+    target_include_directories(gn_glass_gfx
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform"
+        PRIVATE "${GN_SHADER_OUT_DIR}"
+    )
+    target_link_libraries(gn_glass_gfx
+        PUBLIC gn_domain gn_platform
+        PRIVATE gn_compile_options d3d11 dxgi d2d1 dwrite dcomp dxguid imm32 ole32 runtimeobject user32 gdi32 uuid
+    )
+endif()
 
 # ---------------------------------------------------------------------------
 # 3. Horizontally Isolated UI Layer (ui/)
@@ -154,7 +214,7 @@ add_library(gn_ui_kit STATIC
     ui/kit/theme_tokens.cpp
 )
 target_include_directories(gn_ui_kit PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
-target_link_libraries(gn_ui_kit PUBLIC gn_domain gn_app PRIVATE gn_glass_gfx gn_compile_options)
+target_link_libraries(gn_ui_kit PUBLIC gn_domain gn_app PRIVATE gn_compile_options)
 
 add_library(gn_ui_note STATIC
     ui/note/note_module.h
@@ -192,6 +252,8 @@ configure_file(
 )
 
 add_executable(GlassNote WIN32
+    ui/shell/glass_style_adapter.h
+    ui/shell/glass_style_adapter.cpp
     ui/shell/main.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
 )
@@ -250,8 +312,9 @@ if(GN_BUILD_TESTS)
         tests/t1_core/test_storage.cpp
         tests/t1_core/test_app.cpp
         tests/t1_core/test_devil_boundaries.cpp
+        tests/t1_core/test_platform.cpp
     )
-    target_link_libraries(gn_tests_t1_core PRIVATE gn_compile_options gn_app gn_test_support gn_catch2)
+    target_link_libraries(gn_tests_t1_core PRIVATE gn_compile_options gn_app gn_platform gn_test_support gn_catch2)
 
     add_test(NAME test_domain COMMAND gn_tests_t1_core "[domain]")
     set_tests_properties(test_domain PROPERTIES LABELS "t1_core;core_domain")
@@ -264,6 +327,21 @@ if(GN_BUILD_TESTS)
 
     add_test(NAME test_devil_boundaries COMMAND gn_tests_t1_core "[devil]")
     set_tests_properties(test_devil_boundaries PROPERTIES LABELS "t1_core;core_devil")
+
+    add_test(NAME test_platform COMMAND gn_tests_t1_core "[platform]")
+    set_tests_properties(test_platform PROPERTIES LABELS "t1_core;platform")
+
+    if(WIN32)
+        add_executable(gn_tests_t2_ui
+            ui/shell/glass_style_adapter.h
+            ui/shell/glass_style_adapter.cpp
+            tests/t2_ui/test_glass_gfx.cpp
+        )
+        target_link_libraries(gn_tests_t2_ui PRIVATE gn_compile_options gn_app gn_platform gn_glass_gfx gn_ui_kit gn_test_support gn_catch2)
+
+        add_test(NAME test_glass_gfx COMMAND gn_tests_t2_ui "[glass_gfx]")
+        set_tests_properties(test_glass_gfx PROPERTIES LABELS "t2_ui;glass_gfx")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
