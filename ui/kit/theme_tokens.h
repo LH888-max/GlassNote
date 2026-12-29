@@ -1,5 +1,7 @@
 #pragma once
 
+#include "domain/note_types.h"
+
 #include <cstdint>
 
 namespace gn::ui::kit {
@@ -15,8 +17,8 @@ struct ThemeTokens {
     float windowCornerRadiusDip = 20.0f;
     float popoverCornerRadiusDip = 14.0f;
     float contentPaddingDip = 14.0f;
-    float dockSnapThresholdDip = 16.0f;
-    uint32_t defaultHoverDelayMs = 180;
+    float dockSnapThresholdDip = static_cast<float>(domain::limits::kDefaultDockSnapThresholdDip);
+    uint32_t defaultHoverDelayMs = domain::limits::kDefaultDockHoverDelayMs;
     RgbaColor primaryText{};
     RgbaColor accent{};
 };

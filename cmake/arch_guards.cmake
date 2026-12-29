@@ -124,7 +124,7 @@ file(GLOB_RECURSE GN_TEST_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
 
 # 3a. Win32 / Direct2D / DirectComposition / RichEdit header confinement to platform/
-set(GN_WIN32_HEADER_REGEX "#include[ \t]*<(windows|d2d1[^>]?|d3d11[^>]?|dcomp|dxgi[^>]?|dwrite[^>]?|textserv|dwmapi|windows\\.ui\\.composition[^>]*)\\.h>")
+set(GN_WIN32_HEADER_REGEX "#include[ \t]*<(windows|d2d1[^>]*|d3d11[^>]*|dcomp|dxgi[^>]*|dwrite[^>]*|textserv|dwmapi|windows\\.ui\\.composition[^>]*)\\.h>")
 gn_assert_guard_selftest("win32_header_isolation" "${GN_WIN32_HEADER_REGEX}" "${GN_SELFTEST_DIR}/win32_header_leak.txt")
 gn_assert_zero_matches("win32_header_isolation" "${GN_WIN32_HEADER_REGEX}"
     "Move Win32/D2D/DComp/RichEdit includes into platform/win32 or platform/glass_gfx."

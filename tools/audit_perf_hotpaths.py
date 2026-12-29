@@ -30,7 +30,7 @@ RULES: dict[str, tuple[re.Pattern[str], str]] = {
     ),
     "WIN32_HEADER_LEAK": (
         re.compile(
-            r"#include\s*<(?:windows|d2d1[^>]?|d3d11[^>]?|dcomp|dxgi[^>]?|dwrite[^>]?|textserv|dwmapi|windows\.ui\.composition[^>]?)\.h>",
+            r"#include\s*<(?:windows|d2d1[^>]*|d3d11[^>]*|dcomp|dxgi[^>]*|dwrite[^>]*|textserv|dwmapi|windows\.ui\.composition[^>]*)\.h>",
             re.IGNORECASE,
         ),
         "Confine Win32/Direct2D/DComp/RichEdit headers strictly to platform/.",

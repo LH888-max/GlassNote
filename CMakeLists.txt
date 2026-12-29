@@ -8,7 +8,7 @@ endif()
 
 project(GlassNote
     VERSION ${GN_VERSION_STR}
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 set(CMAKE_CXX_STANDARD 20)
@@ -54,7 +54,36 @@ endif()
 # ---------------------------------------------------------------------------
 # 1. Headless Pure C++20 Core Layer (src/) — Zero Win32 GUI / D2D / UI deps
 # ---------------------------------------------------------------------------
+add_library(gn_yyjson STATIC
+    src/third_party/yyjson/yyjson.h
+    src/third_party/yyjson/yyjson.c
+)
+target_include_directories(gn_yyjson PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(MSVC)
+    target_compile_options(gn_yyjson PRIVATE
+        /W0
+        /utf-8
+        /experimental:deterministic
+        "/pathmap:${GN_BIN_NATIVE}=build"
+        "/pathmap:${GN_SRC_NATIVE}=GlassNote"
+    )
+    if(GN_ENABLE_ASAN)
+        target_compile_options(gn_yyjson PRIVATE /fsanitize=address)
+    else()
+        target_compile_options(gn_yyjson PRIVATE $<$<CONFIG:Release>:/guard:cf /Brepro>)
+    endif()
+endif()
+
 add_library(gn_domain STATIC
+    src/domain/app_settings.h
+    src/domain/app_settings.cpp
+    src/domain/clock.h
+    src/domain/geometry.h
+    src/domain/geometry.cpp
+    src/domain/note_model.h
+    src/domain/note_model.cpp
+    src/domain/note_types.h
+    src/domain/note_types.cpp
     src/domain/version_info.h
     src/domain/version_info.cpp
 )
@@ -63,15 +92,39 @@ target_compile_definitions(gn_domain PRIVATE GN_VERSION_LITERAL="${PROJECT_VERSI
 target_link_libraries(gn_domain PRIVATE gn_compile_options)
 
 add_library(gn_storage STATIC
+    src/storage/archive_store.h
+    src/storage/archive_store.cpp
+    src/storage/atomic_json_writer.h
+    src/storage/atomic_json_writer.cpp
+    src/storage/cached_preferences.h
+    src/storage/cached_preferences.cpp
+    src/storage/data_paths.h
+    src/storage/data_paths.cpp
+    src/storage/debounced_saver.h
+    src/storage/debounced_saver.cpp
+    src/storage/file_ops.h
+    src/storage/file_ops.cpp
+    src/storage/json_codec.h
+    src/storage/json_codec.cpp
+    src/storage/note_repository.h
+    src/storage/note_repository.cpp
     src/storage/storage_module.h
     src/storage/storage_module.cpp
 )
 target_include_directories(gn_storage PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(gn_storage PUBLIC gn_domain PRIVATE gn_compile_options)
+target_link_libraries(gn_storage PUBLIC gn_domain PRIVATE gn_yyjson gn_compile_options)
 
 add_library(gn_app STATIC
     src/app/app_module.h
     src/app/app_module.cpp
+    src/app/dock_state_machine.h
+    src/app/dock_state_machine.cpp
+    src/app/note_manager.h
+    src/app/note_manager.cpp
+    src/app/preferences_bus.h
+    src/app/preferences_bus.cpp
+    src/app/startup_profiler.h
+    src/app/startup_profiler.cpp
 )
 target_include_directories(gn_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(gn_app PUBLIC gn_domain gn_storage PRIVATE gn_compile_options)
@@ -163,13 +216,27 @@ target_link_libraries(GlassNote PRIVATE
 if(GN_BUILD_TESTS)
     enable_testing()
 
+    add_library(gn_catch2 STATIC
+        src/third_party/catch2/catch_amalgamated.hpp
+        src/third_party/catch2/catch_amalgamated.cpp
+    )
+    target_include_directories(gn_catch2 PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/catch2")
+    if(MSVC)
+        target_compile_options(gn_catch2 PRIVATE /W0 /utf-8 /EHsc)
+        if(GN_ENABLE_ASAN)
+            target_compile_options(gn_catch2 PRIVATE /fsanitize=address)
+            target_compile_definitions(gn_catch2 PUBLIC CATCH_CONFIG_NO_WINDOWS_SEH)
+        endif()
+    endif()
+
     add_library(gn_test_support STATIC
         tests/support/fake_clock.h
+        tests/support/fault_file_ops.h
         tests/support/test_sandbox.h
         tests/support/test_sandbox.cpp
     )
     target_include_directories(gn_test_support PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-    target_link_libraries(gn_test_support PRIVATE gn_compile_options)
+    target_link_libraries(gn_test_support PUBLIC gn_domain gn_storage PRIVATE gn_compile_options)
 
     add_executable(test_smoke
         tests/t1_core/test_smoke.cpp
@@ -177,6 +244,26 @@ if(GN_BUILD_TESTS)
     target_link_libraries(test_smoke PRIVATE gn_compile_options gn_app gn_test_support)
     add_test(NAME test_smoke COMMAND test_smoke)
     set_tests_properties(test_smoke PROPERTIES LABELS "t1_core;core_domain")
+
+    add_executable(gn_tests_t1_core
+        tests/t1_core/test_domain.cpp
+        tests/t1_core/test_storage.cpp
+        tests/t1_core/test_app.cpp
+        tests/t1_core/test_devil_boundaries.cpp
+    )
+    target_link_libraries(gn_tests_t1_core PRIVATE gn_compile_options gn_app gn_test_support gn_catch2)
+
+    add_test(NAME test_domain COMMAND gn_tests_t1_core "[domain]")
+    set_tests_properties(test_domain PROPERTIES LABELS "t1_core;core_domain")
+
+    add_test(NAME test_storage COMMAND gn_tests_t1_core "[storage]")
+    set_tests_properties(test_storage PROPERTIES LABELS "t1_core;core_storage")
+
+    add_test(NAME test_app COMMAND gn_tests_t1_core "[app]")
+    set_tests_properties(test_app PROPERTIES LABELS "t1_core;core_app")
+
+    add_test(NAME test_devil_boundaries COMMAND gn_tests_t1_core "[devil]")
+    set_tests_properties(test_devil_boundaries PROPERTIES LABELS "t1_core;core_devil")
 endif()
 
 # ---------------------------------------------------------------------------
