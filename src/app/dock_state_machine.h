@@ -46,10 +46,12 @@ public:
         int32_t snapThresholdDip = domain::limits::kDefaultDockSnapThresholdDip);
 
     // Computes the 7x72 dip capsule geometry on the docked edge of monitorWorkArea.
+    // Pass dpiScale (default 1.0f for DIP space) to obtain physical pixel capsule dimensions.
     [[nodiscard]] static domain::RectI computeCapsuleRect(
         domain::DockEdge edge,
-        int32_t offsetDip,
-        const domain::RectI& monitorWorkArea) noexcept;
+        int32_t offsetPx,
+        const domain::RectI& monitorWorkArea,
+        float dpiScale = 1.0f) noexcept;
 
     bool onDragEnd(
         const domain::RectI& noteRect,

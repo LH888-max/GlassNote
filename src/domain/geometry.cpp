@@ -147,4 +147,105 @@ RectI DisplayLayout::clampWindowRect(
     return rect;
 }
 
+float sanitizeDpiScale(float dpiScale) noexcept {
+    if (!std::isfinite(dpiScale) || dpiScale <= 0.0f) {
+        return 1.0f;
+    }
+    return std::clamp(dpiScale, 0.5f, 5.0f);
+}
+
+int32_t dipToPx(float dip, float dpiScale) noexcept {
+    if (!std::isfinite(dip)) {
+        return 0;
+    }
+    const double scaled = std::round(
+        static_cast<double>(dip) * static_cast<double>(sanitizeDpiScale(dpiScale)));
+    const double clamped = std::clamp<double>(
+        scaled,
+        static_cast<double>(std::numeric_limits<int32_t>::min()),
+        static_cast<double>(std::numeric_limits<int32_t>::max()));
+    return static_cast<int32_t>(clamped);
+}
+
+float pxToDip(int32_t px, float dpiScale) noexcept {
+    return static_cast<float>(px) / sanitizeDpiScale(dpiScale);
+}
+
+SizeI physicalSizeToDip(SizeI physSize, float dpiScale) noexcept {
+    const float dpi = sanitizeDpiScale(dpiScale);
+    return {
+        std::max<int32_t>(1, static_cast<int32_t>(std::lround(pxToDip(physSize.width, dpi)))),
+        std::max<int32_t>(1, static_cast<int32_t>(std::lround(pxToDip(physSize.height, dpi)))),
+    };
+}
+
+RectI DisplayLayout::computePhysicalNoteRect(
+    RectI noteBounds,
+    SizeI minSizeDip,
+    SizeI maxSizeDip,
+    int32_t minVisibleGrabDip) const noexcept {
+    const MonitorInfo* target = findMonitorContainingPoint({noteBounds.x, noteBounds.y});
+    if (target == nullptr) {
+        const MonitorInfo* primary = primaryMonitor();
+        const float estDpi = primary != nullptr ? sanitizeDpiScale(primary->dpiScale) : 1.0f;
+        const RectI estPhys{
+            noteBounds.x,
+            noteBounds.y,
+            dipToPx(static_cast<float>(noteBounds.width), estDpi),
+            dipToPx(static_cast<float>(noteBounds.height), estDpi),
+        };
+        target = findMonitorForRect(estPhys);
+    }
+    const float dpi = target != nullptr ? sanitizeDpiScale(target->dpiScale) : 1.0f;
+
+    RectI desiredPhys{
+        noteBounds.x,
+        noteBounds.y,
+        dipToPx(static_cast<float>(noteBounds.width), dpi),
+        dipToPx(static_cast<float>(noteBounds.height), dpi),
+    };
+
+    const MonitorInfo* physTarget = findMonitorForRect(desiredPhys);
+    const float clampDpi = physTarget != nullptr ? sanitizeDpiScale(physTarget->dpiScale) : dpi;
+    if (physTarget != nullptr && physTarget != target) {
+        desiredPhys.width = dipToPx(static_cast<float>(noteBounds.width), clampDpi);
+        desiredPhys.height = dipToPx(static_cast<float>(noteBounds.height), clampDpi);
+    }
+    const SizeI minPx{
+        std::max<int32_t>(1, dipToPx(static_cast<float>(minSizeDip.width), clampDpi)),
+        std::max<int32_t>(1, dipToPx(static_cast<float>(minSizeDip.height), clampDpi)),
+    };
+    const SizeI maxPx{
+        std::max<int32_t>(minPx.width, dipToPx(static_cast<float>(maxSizeDip.width), clampDpi)),
+        std::max<int32_t>(minPx.height, dipToPx(static_cast<float>(maxSizeDip.height), clampDpi)),
+    };
+    const int32_t grabPx = std::max<int32_t>(16, dipToPx(static_cast<float>(minVisibleGrabDip), clampDpi));
+    return clampWindowRect(desiredPhys, minPx, maxPx, grabPx);
+}
+
+RectI DisplayLayout::clampNoteBounds(
+    RectI noteBounds,
+    SizeI minSizeDip,
+    SizeI maxSizeDip,
+    int32_t minVisibleGrabDip) const noexcept {
+    if (empty()) {
+        return {
+            noteBounds.x,
+            noteBounds.y,
+            std::clamp(noteBounds.width, std::max<int32_t>(1, minSizeDip.width), std::max(minSizeDip.width, maxSizeDip.width)),
+            std::clamp(noteBounds.height, std::max<int32_t>(1, minSizeDip.height), std::max(minSizeDip.height, maxSizeDip.height)),
+        };
+    }
+    const RectI clampedPhys = computePhysicalNoteRect(noteBounds, minSizeDip, maxSizeDip, minVisibleGrabDip);
+    const MonitorInfo* finalMon = findMonitorForRect(clampedPhys);
+    const float finalDpi = finalMon != nullptr ? sanitizeDpiScale(finalMon->dpiScale) : 1.0f;
+    const SizeI dipSz = physicalSizeToDip({clampedPhys.width, clampedPhys.height}, finalDpi);
+    return {
+        clampedPhys.x,
+        clampedPhys.y,
+        std::clamp(dipSz.width, std::max<int32_t>(1, minSizeDip.width), std::max(minSizeDip.width, maxSizeDip.width)),
+        std::clamp(dipSz.height, std::max<int32_t>(1, minSizeDip.height), std::max(minSizeDip.height, maxSizeDip.height)),
+    };
+}
+
 } // namespace gn::domain

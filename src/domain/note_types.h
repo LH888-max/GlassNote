@@ -31,6 +31,7 @@ inline constexpr float kMinFontSizePt = 11.0f;
 inline constexpr float kMaxFontSizePt = 24.0f;
 inline constexpr float kDefaultFontSizePt = 14.0f;
 inline constexpr std::string_view kDefaultFontFamily = "Segoe UI Variable Text";
+inline constexpr std::string_view kDefaultCjkFontFamily = "Microsoft YaHei UI";
 inline constexpr std::string_view kDefaultMonoFontFamily = "Cascadia Mono";
 
 inline constexpr int32_t kMinDockSnapThresholdDip = 4;
@@ -55,6 +56,8 @@ inline constexpr uint32_t kDefaultSaveDebounceMs = 300;
 
 inline constexpr int32_t kDockCapsuleThicknessDip = 7;
 inline constexpr int32_t kDockCapsuleLengthDip = 72;
+inline constexpr float kDockCapsuleCornerRadiusDip = 4.0f;
+inline constexpr int32_t kDockCapsuleMinWindowDip = 4;
 
 inline constexpr std::string_view kDefaultHotkeyNewNote = "Alt+N";
 inline constexpr std::string_view kDefaultHotkeyToggleShow = "Alt+S";

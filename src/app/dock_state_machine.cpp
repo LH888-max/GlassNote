@@ -77,15 +77,18 @@ DockSnapCandidate DockStateMachine::detectSnapCandidate(
         snapThresholdDip,
         domain::limits::kMinDockSnapThresholdDip,
         domain::limits::kMaxDockSnapThresholdDip);
+    const float dpi = domain::sanitizeDpiScale(mon->dpiScale);
+    const int32_t thresholdPx = std::max<int32_t>(1, domain::dipToPx(static_cast<float>(threshold), dpi));
 
     const domain::RectI& wa = mon->workArea;
-    const int64_t capsuleLen = domain::limits::kDockCapsuleLengthDip;
+    const int64_t capsuleLen = std::max<int32_t>(
+        1, domain::dipToPx(static_cast<float>(domain::limits::kDockCapsuleLengthDip), dpi));
     int64_t bestDist = std::numeric_limits<int64_t>::max();
 
     auto consider = [&](domain::DockEdge edge, int64_t signedInwardDist, int32_t offset) {
         // Negative signedInwardDist means user pushed past outer edge (common under SC_MOVE):
         // clamp penetration to 0 so edge docking still triggers reliably.
-        if (signedInwardDist > threshold) {
+        if (signedInwardDist > thresholdPx) {
             return;
         }
         const int64_t effectiveDist = std::max<int64_t>(0, signedInwardDist);
@@ -122,24 +125,28 @@ DockSnapCandidate DockStateMachine::detectSnapCandidate(
 
 domain::RectI DockStateMachine::computeCapsuleRect(
     domain::DockEdge edge,
-    int32_t offsetDip,
-    const domain::RectI& wa) noexcept {
-    const int32_t thick = domain::limits::kDockCapsuleThicknessDip;
-    const int32_t len = domain::limits::kDockCapsuleLengthDip;
+    int32_t offsetPx,
+    const domain::RectI& wa,
+    float dpiScale) noexcept {
+    const float dpi = domain::sanitizeDpiScale(dpiScale);
+    const int32_t thick = std::max<int32_t>(
+        1, domain::dipToPx(static_cast<float>(domain::limits::kDockCapsuleThicknessDip), dpi));
+    const int32_t len = std::max<int32_t>(
+        1, domain::dipToPx(static_cast<float>(domain::limits::kDockCapsuleLengthDip), dpi));
     switch (edge) {
         case domain::DockEdge::Left: {
             const int64_t y = std::clamp<int64_t>(
-                offsetDip, wa.top(), std::max<int64_t>(wa.top(), wa.bottom64() - len));
+                offsetPx, wa.top(), std::max<int64_t>(wa.top(), wa.bottom64() - len));
             return {wa.left(), static_cast<int32_t>(y), thick, len};
         }
         case domain::DockEdge::Right: {
             const int64_t y = std::clamp<int64_t>(
-                offsetDip, wa.top(), std::max<int64_t>(wa.top(), wa.bottom64() - len));
+                offsetPx, wa.top(), std::max<int64_t>(wa.top(), wa.bottom64() - len));
             return {static_cast<int32_t>(wa.right64() - thick), static_cast<int32_t>(y), thick, len};
         }
         case domain::DockEdge::Top: {
             const int64_t x = std::clamp<int64_t>(
-                offsetDip, wa.left(), std::max<int64_t>(wa.left(), wa.right64() - len));
+                offsetPx, wa.left(), std::max<int64_t>(wa.left(), wa.right64() - len));
             return {static_cast<int32_t>(x), wa.top(), len, thick};
         }
         case domain::DockEdge::None:

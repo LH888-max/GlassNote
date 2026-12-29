@@ -81,13 +81,34 @@ struct DisplayLayout {
     [[nodiscard]] const MonitorInfo* findMonitorForRect(const RectI& rect) const noexcept;
     [[nodiscard]] const MonitorInfo* findMonitorContainingPoint(PointI pt) const noexcept;
 
-    // Clamps window bounds to a valid visible monitor workArea.
+    // Clamps window bounds in a single coordinate space to a valid visible monitor workArea.
     // Supports negative-coordinate monitors, mixed DPI, and disconnected displays.
     [[nodiscard]] RectI clampWindowRect(
         RectI rect,
         SizeI minSize,
         SizeI maxSize,
+        int32_t minVisibleGrab = 48) const noexcept;
+
+    // Single Source of Truth for DPI-aware NoteModel::bounds ({physX, physY, dipW, dipH}):
+    // converts DIP size -> physical pixels on target monitor and clamps in physical space.
+    [[nodiscard]] RectI computePhysicalNoteRect(
+        RectI noteBounds,
+        SizeI minSizeDip,
+        SizeI maxSizeDip,
+        int32_t minVisibleGrabDip = 48) const noexcept;
+
+    // Clamps persisted NoteModel::bounds ({physX, physY, dipW, dipH}) in physical space
+    // and converts the clamped size back to DIP using the final monitor's dpiScale.
+    [[nodiscard]] RectI clampNoteBounds(
+        RectI noteBounds,
+        SizeI minSizeDip,
+        SizeI maxSizeDip,
         int32_t minVisibleGrabDip = 48) const noexcept;
 };
+
+[[nodiscard]] float sanitizeDpiScale(float dpiScale) noexcept;
+[[nodiscard]] int32_t dipToPx(float dip, float dpiScale) noexcept;
+[[nodiscard]] float pxToDip(int32_t px, float dpiScale) noexcept;
+[[nodiscard]] SizeI physicalSizeToDip(SizeI physSize, float dpiScale) noexcept;
 
 } // namespace gn::domain

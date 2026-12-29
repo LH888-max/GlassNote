@@ -322,6 +322,54 @@ TEST_CASE("NoteManager coordinates debounced saves, transactional archive/restor
     REQUIRE(mgr.archivedNotes().empty());
 }
 
+TEST_CASE("NoteManager DPI-aware clamping handles 200% DPI creation, restoration, and display change", "[app]") {
+    ScopedDataSandbox sandbox("gn_mgr_dpi");
+    LocalFileOps fileOps;
+    FakeClock clock(3000);
+
+    JsonNoteRepository repo(sandbox.path() / "notes.json", fileOps);
+    JsonArchiveStore archive(sandbox.path() / "archive.json", fileOps);
+    CachedPreferences prefs(sandbox.path() / "settings.json", fileOps);
+    (void)prefs.load();
+
+    NoteManager mgr(repo, archive, prefs, clock);
+    (void)mgr.load();
+
+    DisplayLayout hiDpi;
+    hiDpi.monitors = {
+        MonitorInfo{"PRIMARY_200", RectI{0, 0, 2560, 1400}, RectI{0, 0, 2560, 1440}, 2.0f, true},
+    };
+
+    const NoteModel created = mgr.createNote("HiDPI", "body", &hiDpi);
+    CHECK(created.bounds.x == dipToPx(static_cast<float>(limits::kDefaultNoteOriginDip), 2.0f));
+    CHECK(created.bounds.y == dipToPx(static_cast<float>(limits::kDefaultNoteOriginDip), 2.0f));
+    CHECK(created.bounds.width == limits::kDefaultNoteWidthDip);
+    CHECK(created.bounds.height == limits::kDefaultNoteHeightDip);
+
+    // Oversized DIP height (800 DIP * 2.0 = 1600px > 1400px workArea) must clamp to <= 700 DIP!
+    REQUIRE(mgr.updateBounds(created.id, RectI{4000, 100, 500, 800}));
+    CHECK(mgr.clampAllNotesToDisplay(hiDpi) == 1);
+    const NoteModel* clamped = mgr.findActive(created.id);
+    REQUIRE(clamped != nullptr);
+    CHECK(clamped->bounds.x >= 0);
+    CHECK(clamped->bounds.x < 2560);
+    CHECK(clamped->bounds.height <= 700);
+
+    // P1-8 regression: mixed-DPI seam (origin on 100% left monitor, >50% overlapping 200% primary)
+    // must NOT halve DIP width/height when clamping!
+    DisplayLayout mixedSeam;
+    mixedSeam.monitors = {
+        MonitorInfo{"LEFT_100", RectI{-1920, 0, 1920, 1040}, RectI{-1920, 0, 1920, 1080}, 1.0f, false},
+        MonitorInfo{"PRIMARY_200", RectI{0, 0, 2560, 1400}, RectI{0, 0, 2560, 1440}, 2.0f, true},
+    };
+    const RectI seamClamped = mixedSeam.clampNoteBounds(
+        RectI{-50, 100, 300, 280},
+        {limits::kMinNoteWidthDip, limits::kMinNoteHeightDip},
+        {limits::kMaxNoteWidthDip, limits::kMaxNoteHeightDip});
+    CHECK(seamClamped.width == 300);
+    CHECK(seamClamped.height == 280);
+}
+
 TEST_CASE("StartupProfiler records deterministic milestones and summary", "[app]") {
     REQUIRE_FALSE(runtimeVersion().empty());
     FakeClock clock(100);

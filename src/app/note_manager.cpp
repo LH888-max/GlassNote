@@ -76,10 +76,13 @@ domain::NoteModel NoteManager::createNote(
 
     if (displays != nullptr && !displays->empty()) {
         if (const auto* primary = displays->primaryMonitor(); primary != nullptr) {
-            note.bounds.x = primary->workArea.left() + domain::limits::kDefaultNoteOriginDip + offset;
-            note.bounds.y = primary->workArea.top() + domain::limits::kDefaultNoteOriginDip + offset;
+            const float dpi = domain::sanitizeDpiScale(primary->dpiScale);
+            const int32_t offsetPx = domain::dipToPx(
+                static_cast<float>(domain::limits::kDefaultNoteOriginDip + offset), dpi);
+            note.bounds.x = primary->workArea.left() + offsetPx;
+            note.bounds.y = primary->workArea.top() + offsetPx;
         }
-        note.bounds = displays->clampWindowRect(
+        note.bounds = displays->clampNoteBounds(
             note.bounds,
             {domain::limits::kMinNoteWidthDip, domain::limits::kMinNoteHeightDip},
             {domain::limits::kMaxNoteWidthDip, domain::limits::kMaxNoteHeightDip});
@@ -328,7 +331,7 @@ bool NoteManager::restoreNote(
     domain::sanitize(restored);
 
     if (displays != nullptr && !displays->empty()) {
-        restored.bounds = displays->clampWindowRect(
+        restored.bounds = displays->clampNoteBounds(
             restored.bounds,
             {domain::limits::kMinNoteWidthDip, domain::limits::kMinNoteHeightDip},
             {domain::limits::kMaxNoteWidthDip, domain::limits::kMaxNoteHeightDip});
@@ -393,7 +396,7 @@ size_t NoteManager::clampAllNotesToDisplay(const domain::DisplayLayout& displays
     const int64_t now = clock_.epochMs();
     size_t clampedCount = 0;
     for (auto& note : activeNotes_) {
-        const domain::RectI clamped = displays.clampWindowRect(
+        const domain::RectI clamped = displays.clampNoteBounds(
             note.bounds,
             {domain::limits::kMinNoteWidthDip, domain::limits::kMinNoteHeightDip},
             {domain::limits::kMaxNoteWidthDip, domain::limits::kMaxNoteHeightDip});

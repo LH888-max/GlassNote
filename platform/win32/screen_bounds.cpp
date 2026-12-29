@@ -91,25 +91,6 @@ BOOL CALLBACK enumMonitorProc(HMONITOR hmon, HDC, LPRECT, LPARAM lparam) {
     return TRUE;
 }
 
-[[nodiscard]] const domain::MonitorInfo* findMonitorForNoteOrigin(
-    const domain::NoteModel& note,
-    const domain::DisplayLayout& layout) noexcept {
-    // First locate monitor by physical top-left anchor to avoid DIP-vs-pixel width distortion.
-    if (const auto* byPoint = layout.findMonitorContainingPoint({note.bounds.x, note.bounds.y})) {
-        return byPoint;
-    }
-    // Anchor is off-screen: find nearest monitor using primary/fallback scale estimate.
-    const auto* primary = layout.primaryMonitor();
-    const float estDpi = primary != nullptr ? ScreenBounds::sanitizeDpiScale(primary->dpiScale) : 1.0f;
-    const domain::RectI estPhys{
-        note.bounds.x,
-        note.bounds.y,
-        ScreenBounds::dipToPx(static_cast<float>(note.bounds.width), estDpi),
-        ScreenBounds::dipToPx(static_cast<float>(note.bounds.height), estDpi),
-    };
-    return layout.findMonitorForRect(estPhys);
-}
-
 } // namespace
 
 domain::DisplayLayout ScreenBounds::queryDisplayLayout() const {
@@ -142,27 +123,15 @@ float ScreenBounds::dpiScaleForRect(const domain::RectI& rect) const noexcept {
 }
 
 float ScreenBounds::sanitizeDpiScale(float dpiScale) noexcept {
-    if (!std::isfinite(dpiScale) || dpiScale <= 0.0f) {
-        return 1.0f;
-    }
-    return std::clamp(dpiScale, 0.5f, 5.0f);
+    return domain::sanitizeDpiScale(dpiScale);
 }
 
 int32_t ScreenBounds::dipToPx(float dip, float dpiScale) noexcept {
-    if (!std::isfinite(dip)) {
-        return 0;
-    }
-    const double scaled = std::round(
-        static_cast<double>(dip) * static_cast<double>(sanitizeDpiScale(dpiScale)));
-    const double clamped = std::clamp<double>(
-        scaled,
-        static_cast<double>(std::numeric_limits<int32_t>::min()),
-        static_cast<double>(std::numeric_limits<int32_t>::max()));
-    return static_cast<int32_t>(clamped);
+    return domain::dipToPx(dip, dpiScale);
 }
 
 float ScreenBounds::pxToDip(int32_t px, float dpiScale) noexcept {
-    return static_cast<float>(px) / sanitizeDpiScale(dpiScale);
+    return domain::pxToDip(px, dpiScale);
 }
 
 domain::RectI ScreenBounds::clampPhysicalRectToLayout(
@@ -172,17 +141,17 @@ domain::RectI ScreenBounds::clampPhysicalRectToLayout(
     const domain::DisplayLayout& layout,
     int32_t minVisibleGrabDip) noexcept {
     const domain::MonitorInfo* target = layout.findMonitorForRect(physRect);
-    const float dpi = target != nullptr ? sanitizeDpiScale(target->dpiScale) : 1.0f;
+    const float dpi = target != nullptr ? domain::sanitizeDpiScale(target->dpiScale) : 1.0f;
 
     const domain::SizeI minPx{
-        std::max<int32_t>(1, dipToPx(static_cast<float>(minSizeDip.width), dpi)),
-        std::max<int32_t>(1, dipToPx(static_cast<float>(minSizeDip.height), dpi)),
+        std::max<int32_t>(1, domain::dipToPx(static_cast<float>(minSizeDip.width), dpi)),
+        std::max<int32_t>(1, domain::dipToPx(static_cast<float>(minSizeDip.height), dpi)),
     };
     const domain::SizeI maxPx{
-        std::max<int32_t>(minPx.width, dipToPx(static_cast<float>(maxSizeDip.width), dpi)),
-        std::max<int32_t>(minPx.height, dipToPx(static_cast<float>(maxSizeDip.height), dpi)),
+        std::max<int32_t>(minPx.width, domain::dipToPx(static_cast<float>(maxSizeDip.width), dpi)),
+        std::max<int32_t>(minPx.height, domain::dipToPx(static_cast<float>(maxSizeDip.height), dpi)),
     };
-    const int32_t grabPx = std::max<int32_t>(16, dipToPx(static_cast<float>(minVisibleGrabDip), dpi));
+    const int32_t grabPx = std::max<int32_t>(16, domain::dipToPx(static_cast<float>(minVisibleGrabDip), dpi));
 
     return layout.clampWindowRect(physRect, minPx, maxPx, grabPx);
 }
@@ -190,22 +159,10 @@ domain::RectI ScreenBounds::clampPhysicalRectToLayout(
 domain::RectI ScreenBounds::computeInitialPhysicalBounds(
     const domain::NoteModel& note,
     const domain::DisplayLayout& layout) noexcept {
-    const domain::MonitorInfo* target = findMonitorForNoteOrigin(note, layout);
-    const float dpi = target != nullptr ? sanitizeDpiScale(target->dpiScale) : 1.0f;
-
-    domain::RectI desired{
-        note.bounds.x,
-        note.bounds.y,
-        dipToPx(static_cast<float>(note.bounds.width), dpi),
-        dipToPx(static_cast<float>(note.bounds.height), dpi),
-    };
-    // Re-evaluate if the physical rect overlaps a different monitor more strongly,
-    // then clamp in physical pixels using that monitor's DPI-scaled limits.
-    return clampPhysicalRectToLayout(
-        desired,
+    return layout.computePhysicalNoteRect(
+        note.bounds,
         {domain::limits::kMinNoteWidthDip, domain::limits::kMinNoteHeightDip},
-        {domain::limits::kMaxNoteWidthDip, domain::limits::kMaxNoteHeightDip},
-        layout);
+        {domain::limits::kMaxNoteWidthDip, domain::limits::kMaxNoteHeightDip});
 }
 
 bool ScreenBounds::clampNoteBoundsToDisplay(
@@ -214,17 +171,10 @@ bool ScreenBounds::clampNoteBoundsToDisplay(
     if (layout.empty()) {
         return false;
     }
-    const domain::RectI clampedPhys = computeInitialPhysicalBounds(note, layout);
-    const domain::MonitorInfo* finalMon = layout.findMonitorForRect(clampedPhys);
-    const float finalDpi = finalMon != nullptr ? sanitizeDpiScale(finalMon->dpiScale) : 1.0f;
-    const domain::SizeI dipSz = physicalSizeToDip({clampedPhys.width, clampedPhys.height}, finalDpi);
-
-    const domain::RectI nextBounds{
-        clampedPhys.x,
-        clampedPhys.y,
-        std::clamp(dipSz.width, domain::limits::kMinNoteWidthDip, domain::limits::kMaxNoteWidthDip),
-        std::clamp(dipSz.height, domain::limits::kMinNoteHeightDip, domain::limits::kMaxNoteHeightDip),
-    };
+    const domain::RectI nextBounds = layout.clampNoteBounds(
+        note.bounds,
+        {domain::limits::kMinNoteWidthDip, domain::limits::kMinNoteHeightDip},
+        {domain::limits::kMaxNoteWidthDip, domain::limits::kMaxNoteHeightDip});
     if (nextBounds == note.bounds) {
         return false;
     }
@@ -233,11 +183,7 @@ bool ScreenBounds::clampNoteBoundsToDisplay(
 }
 
 domain::SizeI ScreenBounds::physicalSizeToDip(domain::SizeI physSize, float dpiScale) noexcept {
-    const float dpi = sanitizeDpiScale(dpiScale);
-    return {
-        std::max<int32_t>(1, static_cast<int32_t>(std::lround(pxToDip(physSize.width, dpi)))),
-        std::max<int32_t>(1, static_cast<int32_t>(std::lround(pxToDip(physSize.height, dpi)))),
-    };
+    return domain::physicalSizeToDip(physSize, dpiScale);
 }
 
 } // namespace gn::platform
