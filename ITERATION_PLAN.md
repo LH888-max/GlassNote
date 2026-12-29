@@ -1,6 +1,6 @@
 # GlassNote — 活跃迭代路线图（硬控 ≤ 6 KiB）
 
-> 基线：**`v0.1.0`**（Batch 0 预备基建完成，下一步直入 **Batch 1**）· 顶层宪法：[AGENTS.md](AGENTS.md)
+> 基线：**`v0.2.0`**（Batch 1 无 UI 核心层与原子存储完成，下一步直入 **Batch 2**）· 顶层宪法：[AGENTS.md](AGENTS.md)
 > 纪律：仅保留当前活跃里程碑，已发版历史由 `CHANGELOG.md` 与 Git Tag 永久留档；每 Batch 必须绿灯提交后再进下一批。
 
 ## 1. SemVer 升位与推送规则
@@ -14,11 +14,11 @@
 - [x] 定稿纯原生 C++20 + Win32 + `Windows.UI.Composition` + Direct2D (HLSL) + `MSFTEDIT` 栈，清理全部陈旧 Qt 依赖。
 - [x] 落地 8 份零冗余文档、11 模块 CMake 骨架、`CMakePresets.json`、`GlassNote.manifest.in`、`arch_guards.cmake`（+ 自检）、`audit_perf_hotpaths.py`、`lint_diff.ps1`、`pre_commit_hook.ps1`、`dev.ps1`、`gate.ps1` 并全绿通过。
 
-### Batch 1 · 无 UI 核心层与原子存储（当前下一步 → `v0.2.0`）
-- [ ] `gn_domain`：`NoteModel`、`NoteTint`（6 色）、`DockEdge`、`ThemeMode`、`FontSpec`（单便签独立字体 + 全局默认字体）、`AppSettings` 与边界钳制。
-- [ ] `gn_storage`：静态引入 MIT `yyjson`（`src/third_party/yyjson/`）；实现 `AtomicJsonWriter`（`.tmp` → `FlushFileBuffers` → 原子替换 + `.bak`）、`NoteRepository`、`ArchiveStore`、`DebouncedSaver`（300ms + `flushNow()`）、`CachedPreferences`。
-- [ ] `gn_app`：`NoteManager`、`DockStateMachine`（≤16px 吸附 + 可配悬停延迟默认 180ms + 防抖收起）、`PreferencesBus`（细粒度事件）、`StartupProfiler`。
-- [ ] 验收：接入 `Catch2`，T1 全量单测与魔鬼边界（断流写盘、坏 JSON 回退、负坐标多屏、500 便签/1MB 正文）在 `dev` 与 `asan` 100% 绿灯，提交并推送 `v0.2.0`。
+### Batch 1 · 无 UI 核心层与原子存储（`v0.2.0` 已完成）
+- [x] `gn_domain`：`NoteModel`、`NoteTint`（6 色）、`DockEdge`、`ThemeMode`、`FontSpec`（单便签独立字体 + 全局默认字体）、`AppSettings`、`DisplayLayout` 负坐标/混 DPI 钳制与边界不变量。
+- [x] `gn_storage`：静态引入 MIT `yyjson`（`src/third_party/yyjson/`）；实现 `AtomicJsonWriter`（`.tmp` → `_commit`/刷盘 → 原子替换 + 仅合法 schema 轮转 `.bak`）、`NoteRepository`、`ArchiveStore`、`DebouncedSaver`（300ms + `flushNow()`）、`CachedPreferences`。
+- [x] `gn_app`：`NoteManager`（事务归档/恢复与二次确认强删）、`DockStateMachine`（≤16px 吸附 + 防误触默认 180ms + 焦点保护）、`PreferencesBus`（细粒度隔离 + RAII 退订）、`StartupProfiler`。
+- [x] 验收：静态接入 `Catch2` v3.7.1，T1 全量单测与魔鬼边界（3,055 断言 / 18 用例，含断流写盘、坏 JSON 回退、Unicode 路径、负坐标多屏、500 便签/1MB 正文）在 `dev` 与 `asan` 100% 绿灯，独立对抗审查 `0 P0 / 0 P1`，推送 `v0.2.0`。
 
 ### Batch 2 · 原生 GPU 液态玻璃引擎与首张可编辑浮窗（→ `v0.3.0`）
 - [ ] `gn_platform`：`WinHandle` RAII、`ScreenBounds`（`PerMonitorV2` 多屏/负坐标/拔屏钳制）、`SystemPrefsObserver`（暗色/减透明/减动效）。
