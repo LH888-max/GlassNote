@@ -1,0 +1,147 @@
+#pragma once
+
+// Internal MSFTEDIT ITextHost2 implementation for WindowlessRichEdit (platform/glass_gfx/ only).
+#include "domain/note_types.h"
+#include "glass_gfx/glass_types.h"
+#include "win32/win_handle.h"
+
+#include <windows.h>
+#include <RichEdit.h>
+#include <imm.h>
+#include <textserv.h>
+#include <wrl/client.h>
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace gn::gfx::detail {
+
+inline constexpr UINT_PTR kCaretBlinkTimerId = 0x7A01u;
+
+enum class LineEndingStyle : uint8_t {
+    CrLf = 0,
+    Lf = 1,
+};
+
+struct MsftEditExports {
+    // Module handle intentionally pinned for process lifetime (avoids Loader Lock / TSF crash at atexit).
+    HMODULE module = nullptr;
+    PCreateTextServices createTextServices = nullptr;
+    PShutdownTextServices shutdownTextServices = nullptr;
+    const IID* iidTextServices = nullptr;
+    const IID* iidTextServices2 = nullptr;
+    const IID* iidTextHost = nullptr;
+    const IID* iidTextHost2 = nullptr;
+    bool loaded = false;
+};
+
+[[nodiscard]] const MsftEditExports& getMsftEditExports();
+[[nodiscard]] std::wstring utf8ToWide(std::string_view utf8);
+[[nodiscard]] std::string wideToUtf8(std::wstring_view wide);
+[[nodiscard]] COLORREF rgbaToColorRef(RgbaF c) noexcept;
+
+struct RichEditTextHost final : public ITextHost2 {
+    std::atomic<ULONG> refCount{1};
+    HWND hostHwnd = nullptr;
+    Microsoft::WRL::ComPtr<IUnknown> textServicesUnknown;
+    Microsoft::WRL::ComPtr<ITextServices2> textServices;
+
+    RECT clientRectPx{14, 34, 306, 346};
+    float dpiScale = 1.0f;
+    CHARFORMAT2W charFormat{};
+    PARAFORMAT2 paraFormat{};
+    COLORREF textColorRef = RGB(29, 29, 31);
+    LineEndingStyle lineEndingStyle = LineEndingStyle::CrLf;
+
+    bool initialized = false;
+    bool focused = false;
+    bool imeComposing = false;
+    bool suppressChangeNotify = false;
+
+    bool caretCreated = false;
+    bool caretShown = false;
+    bool caretBlinkOn = true;
+    bool caretTimerActive = false;
+    int32_t caretX = 0;
+    int32_t caretY = 0;
+    int32_t caretHeight = 18;
+
+    std::vector<UINT> activeTimers;
+    std::function<void(std::string_view)> onTextChanged;
+    std::function<void()> onInvalidate;
+
+    RichEditTextHost();
+
+    void triggerInvalidate() const;
+    void killAllTimers() noexcept;
+    void updateImeCompositionWindow() noexcept;
+    [[nodiscard]] std::string readCurrentTextUtf8() const;
+
+    // IUnknown
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override;
+    ULONG STDMETHODCALLTYPE AddRef() override;
+    ULONG STDMETHODCALLTYPE Release() override;
+
+    // ITextHost
+    HDC TxGetDC() override;
+    INT TxReleaseDC(HDC hdc) override;
+    BOOL TxShowScrollBar(INT fnBar, BOOL fShow) override;
+    BOOL TxEnableScrollBar(INT fuSBFlags, INT fuArrowflags) override;
+    BOOL TxSetScrollRange(INT fnBar, LONG nMinPos, INT nMaxPos, BOOL fRedraw) override;
+    BOOL TxSetScrollPos(INT fnBar, INT nPos, BOOL fRedraw) override;
+    void TxInvalidateRect(LPCRECT prc, BOOL fMode) override;
+    void TxViewChange(BOOL fUpdate) override;
+    BOOL TxCreateCaret(HBITMAP hbmp, INT xWidth, INT yHeight) override;
+    BOOL TxShowCaret(BOOL fShow) override;
+    BOOL TxSetCaretPos(INT x, INT y) override;
+    BOOL TxSetTimer(UINT idTimer, UINT uTimeout) override;
+    void TxKillTimer(UINT idTimer) override;
+    void TxScrollWindowEx(
+        INT dx, INT dy, LPCRECT lprcScroll, LPCRECT lprcClip,
+        HRGN hrgnUpdate, LPRECT lprcUpdate, UINT fuScroll) override;
+    void TxSetCapture(BOOL fCapture) override;
+    void TxSetFocus() override;
+    void TxSetCursor(HCURSOR hcur, BOOL fText) override;
+    BOOL TxScreenToClient(LPPOINT lppt) override;
+    BOOL TxClientToScreen(LPPOINT lppt) override;
+    HRESULT TxActivate(LONG* plOldState) override;
+    HRESULT TxDeactivate(LONG lNewState) override;
+    HRESULT TxGetClientRect(LPRECT prc) override;
+    HRESULT TxGetViewInset(LPRECT prc) override;
+    HRESULT TxGetCharFormat(const CHARFORMATW** ppCF) override;
+    HRESULT TxGetParaFormat(const PARAFORMAT** ppPF) override;
+    COLORREF TxGetSysColor(int nIndex) override;
+    HRESULT TxGetBackStyle(TXTBACKSTYLE* pstyle) override;
+    HRESULT TxGetMaxLength(DWORD* plength) override;
+    HRESULT TxGetScrollBars(DWORD* pdwScrollBar) override;
+    HRESULT TxGetPasswordChar(TCHAR* pch) override;
+    HRESULT TxGetAcceleratorPos(LONG* pcp) override;
+    HRESULT TxGetExtent(LPSIZEL lpExtent) override;
+    HRESULT OnTxCharFormatChange(const CHARFORMATW* pCF) override;
+    HRESULT OnTxParaFormatChange(const PARAFORMAT* pPF) override;
+    HRESULT TxGetPropertyBits(DWORD dwMask, DWORD* pdwBits) override;
+    HRESULT TxNotify(DWORD iNotify, void* pv) override;
+    HIMC TxImmGetContext() override;
+    void TxImmReleaseContext(HIMC himc) override;
+    HRESULT TxGetSelectionBarWidth(LONG* lSelBarWidth) override;
+
+    // ITextHost2
+    BOOL TxIsDoubleClickPending() override;
+    HRESULT TxGetWindow(HWND* phwnd) override;
+    HRESULT TxSetForegroundWindow() override;
+    HPALETTE TxGetPalette() override;
+    HRESULT TxGetEastAsianFlags(LONG* pFlags) override;
+    HCURSOR TxSetCursor2(HCURSOR hcur, BOOL bText) override;
+    void TxFreeTextServicesNotification() override;
+    HRESULT TxGetEditStyle(DWORD dwItem, DWORD* pdwData) override;
+    HRESULT TxGetWindowStyles(DWORD* pdwStyle, DWORD* pdwExStyle) override;
+    HRESULT TxShowDropCaret(BOOL fShow, HDC hdc, LPCRECT prc) override;
+    HRESULT TxDestroyCaret() override;
+    HRESULT TxGetHorzExtent(LONG* plHorzExtent) override;
+};
+
+} // namespace gn::gfx::detail

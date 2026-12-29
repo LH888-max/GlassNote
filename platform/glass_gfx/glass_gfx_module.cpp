@@ -1,9 +1,25 @@
 #include "glass_gfx/glass_gfx_module.h"
+#include "glass_gfx/glass_window.h"
+
+#include <windows.h>
 
 namespace gn::gfx {
 
 BackdropTier preferredBackdropTier() noexcept {
     return BackdropTier::DirectComposition;
+}
+
+int GlassEventLoop::run() {
+    MSG msg{};
+    while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+    }
+    return static_cast<int>(msg.wParam);
+}
+
+void GlassEventLoop::postQuit(int exitCode) noexcept {
+    ::PostQuitMessage(exitCode);
 }
 
 } // namespace gn::gfx
