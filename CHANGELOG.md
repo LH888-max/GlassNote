@@ -2,6 +2,20 @@
 
 All notable changes to GlassNote will be documented in this file.
 
+## [0.5.0] - 2026-12-30
+### Added
+- **`gn_platform` 系统级集成（纯 C++20 外观，Win32 严限 `.cpp`）**：
+  - `GlobalHotkeyHost`：支持 `Alt+N`（新建便签）、`Alt+S`（显隐全部）及导航/功能键解析与往返格式化，冲突可读报错与析构自动反注册。
+  - `SingleInstanceIpc`：按 `GLASSNOTE_DATA_DIR` 哈希隔离的命名互斥量 + `HWND_MESSAGE` `WM_COPYDATA` 单实例唤醒（含 `AllowSetForegroundWindow` 与 500 ms 有界竞态重试）。
+  - `StartupRegistration`：可注入 `IRegistryRunStore` 接缝（零宿主机注册表污染单测）+ `HKCU\...\Run` 静默开机自启（`--silent` 零闪窗启动）与外改同步/失败回滚。
+  - `TrayIconHost`：程序化 32×32 ARGB 液态玻璃托盘图标（0 外部 `.ico`）、`TaskbarCreated` 自动重建、双击防尾随单击误隐藏与全生命周期 `WM_QUERYENDSESSION`/`WM_ENDSESSION` 同步强刷。
+- **`gn_ui_tray` 自绘液态玻璃托盘菜单（零 Win32 `TrackPopupMenu`）**：
+  - `TrayMenuController`：5 项中文玻璃菜单（新建便签、显隐全部、归档箱计数、偏好设置、退出 GlassNote），支持多屏/负坐标/高 DPI 工作区钳制、上下键/Enter/Esc 导航与失焦自动收起。
+- **`gn_ui_panels` 虚拟化归档箱与极简设置窗（懒建即毁零残留）**：
+  - `ArchivePanelController`：严格 `O(visible)` 虚拟滚动（1,200 条实测每帧仅绘 `≤ 7` 行）、UTF-8 码点安全实时搜索、单键恢复与二次确认永久清除浮层（默认焦点恒定「取消」，`Esc`/默认 `Enter`/捕获丢失均绝不误删）。
+  - `SettingsPanelController`：macOS Unified Panel 三分栏极简设置窗（外观/贴边与交互/常规），全量采用 `domain::limits` 真源范围、`PreferencesBus` 实时全窗广播（含全局字体与贴边开关/延迟热更新）与滑块 180 ms 异步防抖落盘。
+- **`gn_glass_gfx` / `gn_ui_kit` 与验收**：扩展 `GlassNoteWindow`（`enableRichEdit` 轻量面板模式、`WM_MOUSEWHEEL`、`WM_CHAR` 代理对解码、`onPointerCancel`、`SW_RESTORE`/`SetForegroundWindow`）与 `drawGlassButton` 图标+文字并排胶囊；新增 `test_platform` 系统集成、`test_ui_tray`、`test_ui_panels`；T1+T2 `12/12` 在 `dev` 与 `ASan` 100% 绿灯；Release `GlassNote.exe` **`674 KiB`**、冷启动 **`47 ms`**、1 窗私有内存 **`6.57 MiB`**、空闲定时器 **`0`**；独立对抗复审 **`0 P0 / 0 P1`**。
+
 ## [0.4.0] - 2026-12-30
 ### Added
 - **DPI 统一真源与核心加固**：将 `sanitizeDpiScale`/`dipToPx`/`pxToDip`/`computePhysicalNoteRect`/`clampNoteBounds` 收口于 `gn_domain`（修复跨混 DPI 接缝缩放与 `NoteManager` 200% DPI 钳制）；`DockStateMachine` 新增 DPI 缩放阈值与物理胶囊尺寸计算。

@@ -1,6 +1,6 @@
 # GlassNote — 活跃迭代路线图（硬控 ≤ 6 KiB）
 
-> 基线：**`v0.4.0`**（Batch 3 交互闭环、液态玻璃原语与贴边防误触胶囊完成，下一步直入 **Batch 4**）· 顶层宪法：[AGENTS.md](AGENTS.md)
+> 基线：**`v0.5.0`**（Batch 4 归档箱、极简设置、托盘玻璃菜单与系统集成完成，下一步直入 **Batch 5 · 正式版 `v1.0.0`**）· 顶层宪法：[AGENTS.md](AGENTS.md)
 > 纪律：仅保留当前活跃里程碑，已发版历史由 `CHANGELOG.md` 与 Git Tag 永久留档；每 Batch 必须绿灯提交后再进下一批。
 
 ## 1. SemVer 升位与推送规则
@@ -32,11 +32,11 @@
 - [x] `gn_ui_dock`：贴边吸附、7px 色光胶囊、可配延迟弹簧展开、焦点保护与移出自动收起。
 - [x] 验收：T1+T2 `10/10` 契约全绿（`dev`+`ASan`，含 6 色 × 双主题 WCAG ≥ 4.5:1、0 截断重叠、高 DPI `OverlayRenderer` 像素对齐与防误触状态机）、冷启动 `41 ms` / 1 窗 `7.18 MiB` / 体积 `500 KiB` / 独立对抗复审 `0 P0 / 0 P1`，推送 `v0.4.0`。
 
-### Batch 4 · 归档箱、极简设置、托盘玻璃菜单与系统集成（→ `v0.5.0`）
-- [ ] `gn_ui_panels`：虚拟化归档箱（支持千条、搜索、恢复、二次确认清除默认「取消」）+ macOS Unified Panel 极简设置窗。
-- [ ] `gn_ui_tray`：系统托盘与自绘液态玻璃右键菜单（零 Win32 老菜单穿帮）。
-- [ ] `gn_platform` + `gn_shell`：`GlobalHotkey`（`Alt+N` / `Alt+S`）、`SingleInstanceIpc`、`WM_QUERYENDSESSION` 关机同步强刷、开机静默启动。
-- [ ] 验收：全链路日常闭环零穿帮，推送 `v0.5.0`。
+### Batch 4 · 归档箱、极简设置、托盘玻璃菜单与系统集成（`v0.5.0` 已完成）
+- [x] `gn_ui_panels`：虚拟化归档箱（1,200 条 `O(visible)` 滚动、UTF-8 搜索、恢复、二次确认清除默认「取消」）+ macOS Unified Panel 极简设置窗（防抖落盘与 `PreferencesBus` 实时广播）。
+- [x] `gn_ui_tray`：自绘 32×32 玻璃托盘图标与液态玻璃右键菜单（零 Win32 老菜单穿帮，支持多屏钳制与键盘导航）。
+- [x] `gn_platform` + `gn_shell`：`GlobalHotkey`（`Alt+N` / `Alt+S`）、`SingleInstanceIpc`、`WM_QUERYENDSESSION` 关机同步强刷、开机静默启动（`--silent` 零闪窗）与懒建即毁面板宿主。
+- [x] 验收：T1+T2 `12/12` 全绿（`dev`+`ASan`）、冷启动 `47 ms` / 1 窗 `6.57 MiB` / 体积 `674 KiB` / `0` 空闲定时器 / 独立对抗复审 `0 P0 / 0 P1`，推送 `v0.5.0`。
 
 ### Batch 5 · 极限压测、零泄漏验收与正式发版（→ `v1.0.0`）
 - [ ] `tests/t3_perf/`：冷启动、200% DPI 帧耗时、空闲 0 定时器、50 轮开合零 GDI/USER/COM 泄漏、10 窗私有内存 `< 25 MB` 自动化门禁。
