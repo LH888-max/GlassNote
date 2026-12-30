@@ -31,7 +31,7 @@ pwsh -NoProfile -File tools/gate.ps1 -IncludeAsan
 Set-Content -LiteralPath .git/hooks/pre-commit -Encoding ascii -Value "#!/bin/sh`npwsh -NoProfile -File tools/pre_commit_hook.ps1`nexit `$?`n"
 ```
 
-## 文档导航（全仓仅保留 8 份单一真源）
+## 文档导航（全仓仅保留 8 份单一真源，含本文）
 
 1. [AGENTS.md](AGENTS.md) — 全局宪法、红线、Git 提交与推送规范
 2. [ITERATION_PLAN.md](ITERATION_PLAN.md) — 当前活跃里程碑与 Batch 清单

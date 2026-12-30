@@ -1,6 +1,6 @@
 # GlassNote — 活跃迭代路线图（硬控 ≤ 6 KiB）
 
-> 基线：**`v0.5.0`**（Batch 4 归档箱、极简设置、托盘玻璃菜单与系统集成完成，下一步直入 **Batch 5 · 正式版 `v1.0.0`**）· 顶层宪法：[AGENTS.md](AGENTS.md)
+> 基线：**`v1.0.0`**（V1 全 6 批次闭环 + T1/T2/T3 全部实机门禁通过 + 独立对抗复审 `0 P0 / 0 P1` 正式发布）· 顶层宪法：[AGENTS.md](AGENTS.md)
 > 纪律：仅保留当前活跃里程碑，已发版历史由 `CHANGELOG.md` 与 Git Tag 永久留档；每 Batch 必须绿灯提交后再进下一批。
 
 ## 1. SemVer 升位与推送规则
@@ -38,9 +38,9 @@
 - [x] `gn_platform` + `gn_shell`：`GlobalHotkey`（`Alt+N` / `Alt+S`）、`SingleInstanceIpc`、`WM_QUERYENDSESSION` 关机同步强刷、开机静默启动（`--silent` 零闪窗）与懒建即毁面板宿主。
 - [x] 验收：T1+T2 `12/12` 全绿（`dev`+`ASan`）、冷启动 `47 ms` / 1 窗 `6.57 MiB` / 体积 `674 KiB` / `0` 空闲定时器 / 独立对抗复审 `0 P0 / 0 P1`，推送 `v0.5.0`。
 
-### Batch 5 · 极限压测、零泄漏验收与正式发版（→ `v1.0.0`）
-- [ ] `tests/t3_perf/`：冷启动、200% DPI 帧耗时、空闲 0 定时器、50 轮开合零 GDI/USER/COM 泄漏、10 窗私有内存 `< 25 MB` 自动化门禁。
-- [ ] 100%/150% DPI × 浅深色实窗巡检 + 独立对抗审查（`0 P0/0 P1`）→ 回填实测基线 → 发布单文件 `v1.0.0` 并推送远端与 Tag。
+### Batch 5 · 极限压测、零泄漏验收与正式发版（`v1.0.0` 已完成）
+- [x] `tests/t3_perf/`（`gn_tests_t3_perf`：`test_perf_cold_start`、`test_perf_frame_time`、`test_perf_zero_leak`、`test_perf_ten_windows`，`RESOURCE_LOCK desktop_window` + `TIMEOUT 60`）：冷启动 `45 ms`、200% DPI 离屏 `p50 0.754 ms / p95 1.069 ms`（600×560 实窗 `p50 1.747 ms`）、空闲 `0` 定时器、50 轮开合 `GDI 0 / USER 0 / 句柄 0 / 私有内存 +0.30 MiB`、10 窗并发私有内存 `10.22 MiB`（`10/10 HostBackdrop`）全量自动门禁绿灯。
+- [x] 全软件 100% 中文 UI 收口（含字体分段 SSOT 与面板高对比度 Tier 3 能力协商、`DCompBackdrop` `IClosable::Close()` 显式回收）+ 独立对抗复审（`0 P0 / 0 P1`）→ 发布单文件 `v1.0.0`（`676.0 KiB`）并推送远端与 Tag。
 
 ## 3. V2 储备池（V1 仅预留接口）
 - 纯 `.md` 文件夹双写（兼容 Obsidian）· Spotlight 全局搜索（`Alt+F`）· 剪贴板图片内嵌 · 多屏工作区快照。

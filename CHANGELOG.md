@@ -2,6 +2,19 @@
 
 All notable changes to GlassNote will be documented in this file.
 
+## [1.0.0] - 2026-12-30
+### Added
+- **T3 实机性能、零泄漏与多窗内存自动化门禁（`tests/t3_perf/` · `gn_tests_t3_perf`）**：
+  - `test_perf_cold_start`：真实沙盒拉起 `GlassNote.exe`（`--profile-startup --exit-after-first-frame` 与 `--solid` Tier 3 回退，无死锁增量管道读取 + RAII 环境变量隔离），实测冷启动 **`45 ms`**、单窗私有内存 **`6.68 MiB`**、单文件体积 **`676.0 KiB`**、`0` 空闲定时器。
+  - `test_perf_frame_time`：200% DPI（`600×560 px`）完整弹出层离屏 **`p50 0.754 ms / p95 1.069 ms`** + `600×560 px` 实窗（含 `DCompBackdrop` + `MSFTEDIT TxDrawD2D` + 覆盖层，逐帧断言 `renderedFrameCount()` 递增）**`p50 1.747 ms / p95 3.247 ms`**。
+  - `test_perf_zero_leak`：50 轮便签/面板混合开合压测，实测 **`ΔGDI = 0 / ΔUSER = 0 / Δ句柄 = 0 / Δ私有内存 +0.30 MiB`**。
+  - `test_perf_ten_windows`：10 窗并发共享单设备池（全 6 色莫兰迪 + 浅深色 + 完整覆盖层），实测私有内存 **`10.22 MiB`**（`10/10 HostBackdrop`、`0` 空闲定时器）。
+
+### Fixed & Polished
+- **全软件 100% 自然中文与 SSOT 收口**：便签外观/字体弹出层与设置窗字体分段统一读取 `kit::kFontPresets`（`标准`/`雅黑`/`等宽`），面板窗口标题全量中文化。
+- **WinRT Composition 确定性回收与高对比度补齐**：`DCompBackdrop::shutdown()` 显式解绑 `put_Root(nullptr)` 并调用 `IClosable::Close()`；`PanelHostsManager` 接入 `resolveBackdropTier()` 与 `highContrastEnabled` 能力协商；新增 `GlassNoteWindow::paintNow()`/`renderedFrameCount()` 与 `GlassEventLoop::pumpPendingMessages()`。
+- **V1 正式版验收**：`dev` 全量 **16/16** + `ASan` T1/T2 **12/12** 全绿，8 份规范文档同步最新架构与实测基线，独立对抗复审 **`0 P0 / 0 P1`**。
+
 ## [0.5.0] - 2026-12-30
 ### Added
 - **`gn_platform` 系统级集成（纯 C++20 外观，Win32 严限 `.cpp`）**：

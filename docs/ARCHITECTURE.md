@@ -21,7 +21,7 @@
 
 **关键架构决定**：
 - **共享单 GPU 设备池（`D2DDeviceHub`）**：全进程只维护 **1 套** `ID3D11Device` + `ID2D1Device` + `IDCompositionDesktopDevice` + `IDWriteFactory`，10+ 浮窗共享复用，单窗增量仅 ~1–1.5 MB；T2 离屏可切 `D3D_DRIVER_TYPE_WARP`。
-- **低爆炸半径（单一变化轴 + 依赖反转）**：`gn_ui_kit` 以 `PRIVATE` 封装 `gn_glass_gfx`（业务 UI 禁止直连或 `#include` `platform/`），通过窄接口（`INoteRepository`/`IGlassRenderer`/`ITextSurface`）隔离实现。改配色只动 `ui/kit`、改存储/扩 `.md` 只动 `src/storage`、改 HLSL/模糊只动 `platform/glass_gfx`、新增 V2 面板只需新增隔离模块并在 `ui/shell` 装配。
+- **低爆炸半径（单一变化轴 + 依赖反转）**：`gn_ui_kit` 与 4 个业务 UI 模块均为 100% 纯标准 C++20（零 Win32/D2D 依赖，通过纯数据 `UiDrawList` 描述视觉），由薄宿主 `ui/shell/glass_style_adapter` 桥接至 `gn_glass_gfx`（`GlassNoteWindow` / `ITextSurface`）。改配色只动 `ui/kit`、改存储/扩 `.md` 只动 `src/storage`、改 HLSL/模糊只动 `platform/glass_gfx`、新增 V2 面板只需新增隔离模块并在 `ui/shell` 装配。
 - **纯逻辑下沉与零等待测试接缝（Seams）**：`DockStateMachine`、`PreferencesBus` 与 `DebouncedSaver` 通过 `IClock`（测试注入 `FakeClock`）、`IFileOps`（故障注入）和纯数据 `DisplayLayout` 解耦系统时钟/磁盘/多屏 API，实现微秒级、零抖动 T1 确定性单测；UI 层将布局/命中树与 `HWND` 宿主分离，支持 T2 `WARP` 离屏并发测试。
 - **懒构建与确定回收**：归档箱/设置窗打开时懒建、关闭即释放图形表面；便签贴边收起为 `7px` 胶囊后收缩大尺寸绘制表面。
 
@@ -42,7 +42,7 @@
 ## 3. 核心数据流与防丢保护
 
 1. **编辑防抖与原子落盘**：`ITextSurface` 变更 → `NoteManager` → `DebouncedSaver (300ms)` → `AtomicJsonWriter`（`.tmp` → `FlushFileBuffers` → 原子替换 + `.bak`）。
-2. **关机/退出同步强刷**：`SessionShutdownHook` 拦截 `WM_QUERYENDSESSION` 或正常退出 → 立即调用 `DebouncedSaver::flushNow()` → 有序销毁窗口与 `D2DDeviceHub`。
+2. **关机/退出同步强刷**：`TrayIconHost` 与 `GlassNoteWindow` 拦截 `WM_QUERYENDSESSION`/`WM_ENDSESSION` 或正常退出 → 立即调用 `DebouncedSaver::flushNow()` → 有序销毁窗口与 `D2DDeviceHub`。
 3. **原生流畅拖动与贴边**：顶部热区走原生 `SC_MOVE` Move Loop（60–240Hz 零抖动）→ 结束由 `ScreenBounds`（支持负坐标与混 DPI）+ `DockStateMachine` 判定是否 `≤ 16 dip` 吸附 → 阻尼弹簧收起为胶囊。
 4. **失焦淡化与悬停回亮**：`WA_INACTIVE` → 合成器平滑降至 `inactiveOpacity`（保留模糊）；鼠标移入 → 瞬间平滑回亮至 `activeOpacity` 并 `120ms` 淡入顶部胶囊栏。
 5. **单实例与崩溃兜底**：二次启动经 `SingleInstanceIpc` 唤醒已有实例；启动读盘遇损坏 JSON 自动回退 `.bak` 并由 `ScreenBounds` 钳制离屏坐标。
