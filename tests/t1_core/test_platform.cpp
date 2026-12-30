@@ -2,11 +2,15 @@
 
 #include "domain/geometry.h"
 #include "domain/note_model.h"
+#include "win32/global_hotkey.h"
 #include "win32/process_metrics.h"
 #include "win32/screen_bounds.h"
+#include "win32/single_instance_ipc.h"
+#include "win32/startup_registry.h"
 #include "win32/system_prefs_observer.h"
 
 #include <limits>
+#include <unordered_map>
 
 using namespace gn::domain;
 using namespace gn::platform;
@@ -169,4 +173,134 @@ TEST_CASE("ProcessMetricsSnapshot reports real non-zero process memory and handl
     CHECK(metrics.privateBytes > 0);
     CHECK(metrics.workingSetBytes > 0);
     CHECK(metrics.handleCount > 0);
+}
+
+TEST_CASE("GlobalHotkey parser validates chords and rejects unsafe/malformed specs", "[platform]") {
+    HotkeyChord chord{};
+    std::string err;
+
+    REQUIRE(parseHotkeyChord("Alt+N", chord, err));
+    CHECK(chord.modifiers == HotkeyModifiers::Alt);
+    CHECK(chord.virtualKey == 'N');
+    CHECK(formatHotkeyChord(chord) == "Alt+N");
+
+    REQUIRE(parseHotkeyChord("  ctrl + shift + s ", chord, err));
+    CHECK(hasModifier(chord.modifiers, HotkeyModifiers::Control));
+    CHECK(hasModifier(chord.modifiers, HotkeyModifiers::Shift));
+    CHECK(chord.virtualKey == 'S');
+    CHECK(formatHotkeyChord(chord) == "Ctrl+Shift+S");
+
+    REQUIRE(parseHotkeyChord("Win+Alt+F12", chord, err));
+    CHECK(formatHotkeyChord(chord) == "Alt+Win+F12");
+
+    // P2-3 regression: navigation keys round-trip cleanly between formatHotkeyChord and parseHotkeyChord.
+    for (const char* navSpec : {"Alt+Insert", "Ctrl+Home", "Ctrl+End", "Alt+Up", "Alt+Down", "Alt+Left", "Alt+Right"}) {
+        REQUIRE(parseHotkeyChord(navSpec, chord, err));
+        HotkeyChord roundTripped{};
+        REQUIRE(parseHotkeyChord(formatHotkeyChord(chord), roundTripped, err));
+        CHECK(roundTripped == chord);
+    }
+
+    CHECK_FALSE(parseHotkeyChord("", chord, err));
+    CHECK_FALSE(parseHotkeyChord("N", chord, err));          // Missing modifier
+    CHECK_FALSE(parseHotkeyChord("Alt+Ctrl", chord, err));   // Missing primary key
+    CHECK_FALSE(parseHotkeyChord("Alt+N+S", chord, err));    // Duplicate primary key
+    CHECK_FALSE(parseHotkeyChord("Alt++N", chord, err));     // Empty token
+    CHECK_FALSE(parseHotkeyChord("Alt+UNKNOWN", chord, err));
+
+    GlobalHotkeyHost host;
+    REQUIRE(host.initialize(err));
+    CHECK(host.isInitialized());
+    CHECK_FALSE(host.registerHotkey(1u, "N", []() {}, err));
+    CHECK(host.registeredCount() == 0u);
+    host.shutdown();
+    CHECK_FALSE(host.isInitialized());
+    // Re-init after shutdown succeeds cleanly (resets aliveToken).
+    REQUIRE(host.initialize(err));
+    host.shutdown();
+}
+
+TEST_CASE("SingleInstanceIpc isolates by channel key and delivers wake payload to primary", "[platform]") {
+    const std::string k1 = computeInstanceChannelKey("sandbox/Alpha");
+    const std::string k2 = computeInstanceChannelKey("SANDBOX\\alpha");
+    const std::string k3 = computeInstanceChannelKey("sandbox/Beta");
+    CHECK(k1 == k2);
+    CHECK(k1 != k3);
+
+    const std::string testChannel = computeInstanceChannelKey("glassnote_t1_ipc_roundtrip_test");
+    SingleInstanceIpc primary;
+    std::string received;
+    std::string err;
+    REQUIRE(primary.acquireOrNotifyPrimary(
+        testChannel,
+        "wake_primary",
+        [&](std::string_view msg) { received = std::string(msg); },
+        err) == SingleInstanceRole::Primary);
+    CHECK(primary.isPrimary());
+
+    SingleInstanceIpc secondary;
+    REQUIRE(secondary.acquireOrNotifyPrimary(
+        testChannel,
+        "wake_from_secondary",
+        nullptr,
+        err) == SingleInstanceRole::SecondaryNotified);
+    CHECK_FALSE(secondary.isPrimary());
+
+    primary.pumpPendingMessages();
+    CHECK(received == "wake_from_secondary");
+
+    primary.release();
+    CHECK_FALSE(primary.isPrimary());
+
+    // After primary releases, a new instance can claim primary ownership cleanly.
+    REQUIRE(secondary.acquireOrNotifyPrimary(testChannel, "wake", nullptr, err)
+        == SingleInstanceRole::Primary);
+    secondary.release();
+}
+
+TEST_CASE("StartupRegistration manages silent autostart command via injectable registry store", "[platform]") {
+    class MockRunStore final : public IRegistryRunStore {
+    public:
+        std::unordered_map<std::string, std::string> entries;
+        [[nodiscard]] std::optional<std::string> readEntry(
+            std::string_view name, std::string& error) const override {
+            error.clear();
+            auto it = entries.find(std::string(name));
+            if (it == entries.end()) return std::nullopt;
+            return it->second;
+        }
+        [[nodiscard]] bool writeEntry(
+            std::string_view name, std::string_view cmd, std::string& error) override {
+            error.clear();
+            entries[std::string(name)] = std::string(cmd);
+            return true;
+        }
+        [[nodiscard]] bool removeEntry(std::string_view name, std::string& error) override {
+            error.clear();
+            entries.erase(std::string(name));
+            return true;
+        }
+    };
+
+    MockRunStore store;
+    StartupRegistration reg(store);
+    std::string err;
+    bool enabled = true;
+    REQUIRE(reg.isEnabled(enabled, err));
+    CHECK_FALSE(enabled);
+
+    const std::string exePath = StartupRegistration::queryCurrentExecutablePath();
+    CHECK_FALSE(exePath.empty());
+    CHECK(StartupRegistration::formatLaunchCommand("GlassNote.exe", true) == "\"GlassNote.exe\" --silent");
+
+    REQUIRE(reg.setEnabled(true, "GlassNote.exe", err));
+    REQUIRE(reg.isEnabled(enabled, err));
+    CHECK(enabled);
+    CHECK(store.entries["GlassNote"] == "\"GlassNote.exe\" --silent");
+
+    REQUIRE(reg.setEnabled(false, {}, err));
+    REQUIRE(reg.isEnabled(enabled, err));
+    CHECK_FALSE(enabled);
+    // Idempotent disable when already removed.
+    REQUIRE(reg.setEnabled(false, {}, err));
 }
