@@ -68,6 +68,7 @@ gfx::GlassSurfaceStyle NoteWindowHost::computeStyle(
 bool NoteWindowHost::createAndShow(
     const domain::DisplayLayout& displays,
     bool showInTaskbar,
+    bool showNow,
     bool activate,
     std::string& error) {
     const auto* note = services_.noteManager->findActive(noteId_);
@@ -235,6 +236,10 @@ bool NoteWindowHost::createAndShow(
         rebuildOverlay();
         return false;
     };
+    cb.onPointerCancel = [this]() {
+        (void)chrome_.onPointerUp({-1.0f, -1.0f});
+        rebuildOverlay();
+    };
     cb.onKeyDown = [this](uint32_t vkCode, bool ctrlDown, bool shiftDown) -> bool {
         const auto* n = services_.noteManager->findActive(noteId_);
         if (n == nullptr) return false;
@@ -324,14 +329,14 @@ bool NoteWindowHost::createAndShow(
 
     applyCapsuleModeIfChanged(true);
     rebuildOverlay();
-    window_.show(activate && !dock_.isCapsuleVisualMode());
+    if (showNow) {
+        window_.show(activate && !dock_.isCapsuleVisualMode());
+    }
     scheduleTimersIfNeeded();
     return true;
 }
 
-void NoteWindowHost::destroy() noexcept {
-    window_.destroy();
-}
+void NoteWindowHost::destroy() noexcept { window_.destroy(); }
 
 void NoteWindowHost::refreshStyleAndOverlay() {
     if (!window_.isCreated()) return;
@@ -345,14 +350,27 @@ void NoteWindowHost::refreshStyleAndOverlay() {
 
 void NoteWindowHost::handleSystemPrefsChanged() {
     const auto& settings = services_.prefs->get();
-    const auto& sys = services_.sysPrefs->current();
     const bool reduceMotion = platform::resolveEffectiveReduceMotion(
-        settings.reduceMotionOverride, sys);
+        settings.reduceMotionOverride, services_.sysPrefs->current());
     chrome_.setReduceMotion(reduceMotion);
     dock_.setReduceMotion(reduceMotion);
+    dock_.onSettingsChanged(settings);
     if (const auto* n = services_.noteManager->findActive(noteId_)) {
         chrome_.onSettingsChanged(*n, settings);
         window_.setOpacity(chrome_.currentSurfaceOpacity());
+        if (!n->customFont.has_value()) {
+            if (auto* surface = window_.textSurface(); surface != nullptr) {
+                surface->setFont(domain::effectiveFont(*n, settings));
+            }
+        }
+        if (!settings.dockEnabled && dock_.isDocked()) {
+            const auto restored = dock_.expandedPhysicalBounds();
+            dock_.undock();
+            (void)services_.noteManager->updateDockState(noteId_, domain::DockEdge::None, false, 0);
+            applyCapsuleModeIfChanged(true);
+            window_.setBoundsPhysical(restored);
+            scheduleTimersIfNeeded();
+        }
     }
     refreshStyleAndOverlay();
     ensureAnimationLoopIfNeeded();
@@ -455,21 +473,11 @@ void NoteWindowHost::applyChromeEvent(const ui::note::NoteChromeEvent& ev) {
                 scheduleTimersIfNeeded();
             }
             break;
-        case ui::note::NoteChromeEventKind::ToggleChecklist: {
-            const std::string updated = ui::note::toggleChecklistLine(note->content);
-            if (services_.noteManager->updateContent(noteId_, updated)) {
-                if (auto* surface = window_.textSurface()) {
-                    syncingFromCode_ = true;
-                    surface->setTextUtf8(updated);
-                    syncingFromCode_ = false;
-                }
-                rebuildOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        }
+        case ui::note::NoteChromeEventKind::ToggleChecklist:
         case ui::note::NoteChromeEventKind::ToggleCodeBlock: {
-            const std::string updated = ui::note::toggleMonospaceBlock(note->content);
+            const std::string updated = (ev.kind == ui::note::NoteChromeEventKind::ToggleChecklist)
+                ? ui::note::toggleChecklistLine(note->content)
+                : ui::note::toggleMonospaceBlock(note->content);
             if (services_.noteManager->updateContent(noteId_, updated)) {
                 if (auto* surface = window_.textSurface()) {
                     syncingFromCode_ = true;

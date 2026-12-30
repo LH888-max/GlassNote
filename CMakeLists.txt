@@ -143,9 +143,17 @@ if(WIN32)
         platform/win32/system_prefs_observer.cpp
         platform/win32/process_metrics.h
         platform/win32/process_metrics.cpp
+        platform/win32/global_hotkey.h
+        platform/win32/global_hotkey.cpp
+        platform/win32/single_instance_ipc.h
+        platform/win32/single_instance_ipc.cpp
+        platform/win32/startup_registry.h
+        platform/win32/startup_registry.cpp
+        platform/win32/tray_icon_host.h
+        platform/win32/tray_icon_host.cpp
     )
     target_include_directories(gn_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/platform")
-    target_link_libraries(gn_platform PUBLIC gn_domain PRIVATE gn_compile_options user32 gdi32 advapi32 psapi)
+    target_link_libraries(gn_platform PUBLIC gn_domain PRIVATE gn_compile_options user32 gdi32 advapi32 psapi shell32)
 
     find_program(GN_FXC_EXECUTABLE fxc)
     if(NOT GN_FXC_EXECUTABLE)
@@ -254,6 +262,8 @@ target_link_libraries(gn_ui_dock PUBLIC gn_ui_kit PRIVATE gn_compile_options)
 add_library(gn_ui_tray STATIC
     ui/tray/tray_module.h
     ui/tray/tray_module.cpp
+    ui/tray/tray_menu_controller.h
+    ui/tray/tray_menu_controller.cpp
 )
 target_include_directories(gn_ui_tray PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 target_link_libraries(gn_ui_tray PUBLIC gn_ui_kit PRIVATE gn_compile_options)
@@ -261,6 +271,10 @@ target_link_libraries(gn_ui_tray PUBLIC gn_ui_kit PRIVATE gn_compile_options)
 add_library(gn_ui_panels STATIC
     ui/panels/panels_module.h
     ui/panels/panels_module.cpp
+    ui/panels/archive_panel_controller.h
+    ui/panels/archive_panel_controller.cpp
+    ui/panels/settings_panel_controller.h
+    ui/panels/settings_panel_controller.cpp
 )
 target_include_directories(gn_ui_panels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 target_link_libraries(gn_ui_panels PUBLIC gn_ui_kit PRIVATE gn_compile_options)
@@ -277,6 +291,8 @@ add_executable(GlassNote WIN32
     ui/shell/glass_style_adapter.cpp
     ui/shell/note_window_host.h
     ui/shell/note_window_host.cpp
+    ui/shell/panel_window_hosts.h
+    ui/shell/panel_window_hosts.cpp
     ui/shell/main.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
 )
@@ -362,6 +378,8 @@ if(GN_BUILD_TESTS)
             tests/t2_ui/test_ui_kit.cpp
             tests/t2_ui/test_ui_note.cpp
             tests/t2_ui/test_ui_dock.cpp
+            tests/t2_ui/test_ui_tray.cpp
+            tests/t2_ui/test_ui_panels.cpp
         )
         target_link_libraries(gn_tests_t2_ui PRIVATE
             gn_compile_options
@@ -371,6 +389,8 @@ if(GN_BUILD_TESTS)
             gn_ui_kit
             gn_ui_note
             gn_ui_dock
+            gn_ui_tray
+            gn_ui_panels
             gn_test_support
             gn_catch2
         )
@@ -386,6 +406,12 @@ if(GN_BUILD_TESTS)
 
         add_test(NAME test_ui_dock COMMAND gn_tests_t2_ui "[ui_dock]")
         set_tests_properties(test_ui_dock PROPERTIES LABELS "t2_ui;ui_dock")
+
+        add_test(NAME test_ui_tray COMMAND gn_tests_t2_ui "[ui_tray]")
+        set_tests_properties(test_ui_tray PROPERTIES LABELS "t2_ui;ui_tray")
+
+        add_test(NAME test_ui_panels COMMAND gn_tests_t2_ui "[ui_panels]")
+        set_tests_properties(test_ui_panels PROPERTIES LABELS "t2_ui;ui_panels")
     endif()
 endif()
 

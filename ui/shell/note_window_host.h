@@ -49,6 +49,7 @@ public:
     [[nodiscard]] bool createAndShow(
         const domain::DisplayLayout& displays,
         bool showInTaskbar,
+        bool showNow,
         bool activate,
         std::string& error);
 
@@ -59,6 +60,7 @@ public:
     void showToast(std::string message);
 
     [[nodiscard]] const std::string& noteId() const noexcept { return noteId_; }
+    [[nodiscard]] bool isCapsuleVisualMode() const noexcept { return dock_.isCapsuleVisualMode(); }
     [[nodiscard]] gfx::GlassNoteWindow& window() noexcept { return window_; }
     [[nodiscard]] const gfx::GlassNoteWindow& window() const noexcept { return window_; }
 
