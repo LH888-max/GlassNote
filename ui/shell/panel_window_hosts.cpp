@@ -33,15 +33,23 @@ ui::kit::ThemeTokens PanelHostsManager::currentTokens() const noexcept {
     return ui::kit::defaultThemeTokens(dark);
 }
 
-gfx::GlassSurfaceStyle PanelHostsManager::makePanelStyle(float cornerRadiusDip) const noexcept {
+gfx::GlassSurfaceStyle PanelHostsManager::makePanelStyle(
+    float cornerRadiusDip,
+    std::optional<gfx::BackdropTier> tierOverride) const noexcept {
     const auto& s = prefs_.get();
+    const auto& sys = sysPrefs_.current();
     const auto tokens = currentTokens();
-    const bool reduceTrans = forceSolidTier3_
-        || platform::resolveEffectiveReduceTransparency(
-            s.reduceTransparencyOverride, sysPrefs_.current());
-    const gfx::BackdropTier tier = reduceTrans
-        ? gfx::BackdropTier::HighContrastSolid
-        : gfx::BackdropTier::DirectComposition;
+    const bool reduceTrans = platform::resolveEffectiveReduceTransparency(
+        s.reduceTransparencyOverride, sys);
+    const auto caps = deviceHub_.capabilities();
+    const gfx::BackdropTier tier = tierOverride.has_value()
+        ? *tierOverride
+        : gfx::resolveBackdropTier(
+            caps.directComposition || caps.hostBackdropBrush,
+            caps.hostBackdropBrush,
+            reduceTrans,
+            sys.highContrastEnabled,
+            forceSolidTier3_);
     auto style = makeGlassSurfaceStyle(tokens, domain::NoteTint::Frost, tier, 0.96f);
     style.cornerRadiusDip = cornerRadiusDip;
     return style;
@@ -80,7 +88,7 @@ void PanelHostsManager::openTrayMenu(
     const auto tokens = currentTokens();
 
     gfx::GlassWindowConfig cfg{};
-    cfg.windowTitle = "GlassNote Menu";
+    cfg.windowTitle = "GlassNote 托盘菜单";
     cfg.initialPhysicalBounds = menuRect;
     cfg.alwaysOnTop = true;
     cfg.showInTaskbar = false;
@@ -139,11 +147,14 @@ void PanelHostsManager::openTrayMenu(
 
     trayMenuWin_ = std::make_unique<gfx::GlassNoteWindow>();
     std::string err;
-    if (!trayMenuWin_->create(
-            deviceHub_, cfg, makePanelStyle(tokens.popoverCornerRadiusDip), std::move(cb), err)) {
+    const auto initialStyle = makePanelStyle(tokens.popoverCornerRadiusDip);
+    if (!trayMenuWin_->create(deviceHub_, cfg, initialStyle, std::move(cb), err)) {
         std::fprintf(stderr, "GlassNote tray menu create failed: %s\n", err.c_str());
         trayMenuWin_.reset();
         return;
+    }
+    if (trayMenuWin_->activeTier() != initialStyle.tier) {
+        trayMenuWin_->setStyle(makePanelStyle(tokens.popoverCornerRadiusDip, trayMenuWin_->activeTier()));
     }
     trayMenuWin_->setDragAndResizeEnabled(false, false);
     trayMenuWin_->setTopDragHintVisible(false);
@@ -267,11 +278,14 @@ void PanelHostsManager::openOrFocusArchive() {
 
     archiveWin_ = std::make_unique<gfx::GlassNoteWindow>();
     std::string err;
-    if (!archiveWin_->create(
-            deviceHub_, cfg, makePanelStyle(tokens.windowCornerRadiusDip), std::move(cb), err)) {
+    const auto initialStyle = makePanelStyle(tokens.windowCornerRadiusDip);
+    if (!archiveWin_->create(deviceHub_, cfg, initialStyle, std::move(cb), err)) {
         std::fprintf(stderr, "GlassNote archive window create failed: %s\n", err.c_str());
         archiveWin_.reset();
         return;
+    }
+    if (archiveWin_->activeTier() != initialStyle.tier) {
+        archiveWin_->setStyle(makePanelStyle(tokens.windowCornerRadiusDip, archiveWin_->activeTier()));
     }
     archiveWin_->setTopDragHintVisible(false);
     rebuildArchiveOverlay();
@@ -392,11 +406,14 @@ void PanelHostsManager::openOrFocusSettings(const ui::panels::HotkeyDisplayStatu
 
     settingsWin_ = std::make_unique<gfx::GlassNoteWindow>();
     std::string err;
-    if (!settingsWin_->create(
-            deviceHub_, cfg, makePanelStyle(tokens.windowCornerRadiusDip), std::move(cb), err)) {
+    const auto initialStyle = makePanelStyle(tokens.windowCornerRadiusDip);
+    if (!settingsWin_->create(deviceHub_, cfg, initialStyle, std::move(cb), err)) {
         std::fprintf(stderr, "GlassNote settings window create failed: %s\n", err.c_str());
         settingsWin_.reset();
         return;
+    }
+    if (settingsWin_->activeTier() != initialStyle.tier) {
+        settingsWin_->setStyle(makePanelStyle(tokens.windowCornerRadiusDip, settingsWin_->activeTier()));
     }
     settingsWin_->setDragAndResizeEnabled(true, false);
     settingsWin_->setTopDragHintVisible(false);
@@ -413,18 +430,25 @@ void PanelHostsManager::refreshArchiveData() {
 
 void PanelHostsManager::refreshAllStyles(const ui::panels::HotkeyDisplayStatus& hkStatus) {
     const auto tokens = currentTokens();
+    auto applyPanelStyle = [&](gfx::GlassNoteWindow& win, float cornerRadiusDip) {
+        const auto desired = makePanelStyle(cornerRadiusDip);
+        win.setStyle(desired);
+        if (win.activeTier() != desired.tier) {
+            win.setStyle(makePanelStyle(cornerRadiusDip, win.activeTier()));
+        }
+    };
     if (trayMenuWin_ && !trayMenuPendingDestroy_) {
-        trayMenuWin_->setStyle(makePanelStyle(tokens.popoverCornerRadiusDip));
+        applyPanelStyle(*trayMenuWin_, tokens.popoverCornerRadiusDip);
         rebuildTrayMenuOverlay();
     }
     if (archiveWin_ && !archivePendingDestroy_) {
-        archiveWin_->setStyle(makePanelStyle(tokens.windowCornerRadiusDip));
+        applyPanelStyle(*archiveWin_, tokens.windowCornerRadiusDip);
         rebuildArchiveOverlay();
     }
     if (settingsWin_ && !settingsPendingDestroy_) {
         settingsCtrl_.setSettings(prefs_.get());
         settingsCtrl_.setHotkeyStatus(hkStatus);
-        settingsWin_->setStyle(makePanelStyle(tokens.windowCornerRadiusDip));
+        applyPanelStyle(*settingsWin_, tokens.windowCornerRadiusDip);
         rebuildSettingsOverlay();
     }
 }

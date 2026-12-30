@@ -87,9 +87,9 @@ struct FontPreset {
 };
 
 inline constexpr FontPreset kFontPresets[3] = {
-    {"UI", domain::limits::kDefaultFontFamily},
-    {"YaHei", domain::limits::kDefaultCjkFontFamily},
-    {"Mono", domain::limits::kDefaultMonoFontFamily},
+    {"标准", domain::limits::kDefaultFontFamily},
+    {"雅黑", domain::limits::kDefaultCjkFontFamily},
+    {"等宽", domain::limits::kDefaultMonoFontFamily},
 };
 
 [[nodiscard]] inline size_t matchFontPresetIndex(std::string_view family) noexcept {

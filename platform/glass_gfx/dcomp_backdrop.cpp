@@ -4,6 +4,7 @@
 #include "glass_gfx/dcomp_effects_internal.h"
 
 #include <roapi.h>
+#include <windows.foundation.h>
 #include <windows.ui.composition.desktop.h>
 #include <windows.ui.composition.h>
 #include <windows.ui.composition.interop.h>
@@ -23,6 +24,18 @@ namespace WUC = ABI::Windows::UI::Composition;
 namespace WUCD = ABI::Windows::UI::Composition::Desktop;
 
 constexpr int32_t kMaxSwapChainDimPx = 8192;
+
+template <typename T>
+void closeAndResetWinRt(ComPtr<T>& ptr) noexcept {
+    if (!ptr) {
+        return;
+    }
+    ComPtr<ABI::Windows::Foundation::IClosable> closable;
+    if (SUCCEEDED(ptr.As(&closable)) && closable) {
+        (void)closable->Close();
+    }
+    ptr.Reset();
+}
 
 } // namespace
 
@@ -305,13 +318,19 @@ bool DCompBackdrop::initialize(
         return true;
     }
 
-    impl_->compositor.Reset();
-    impl_->desktopTarget.Reset();
-    impl_->rootVisual.Reset();
-    impl_->backdropVisual.Reset();
-    impl_->foregroundVisual.Reset();
-    impl_->hostBackdropBrush.Reset();
-    impl_->foregroundSurface.Reset();
+    if (impl_->desktopTarget) {
+        ComPtr<WUC::ICompositionTarget> compTarget;
+        if (SUCCEEDED(impl_->desktopTarget.As(&compTarget)) && compTarget) {
+            (void)compTarget->put_Root(nullptr);
+        }
+    }
+    closeAndResetWinRt(impl_->foregroundSurface);
+    closeAndResetWinRt(impl_->hostBackdropBrush);
+    closeAndResetWinRt(impl_->foregroundVisual);
+    closeAndResetWinRt(impl_->backdropVisual);
+    closeAndResetWinRt(impl_->rootVisual);
+    closeAndResetWinRt(impl_->desktopTarget);
+    closeAndResetWinRt(impl_->compositor);
     impl_->usingWinRtComposition = false;
     impl_->hasHostBackdrop = false;
 
@@ -335,15 +354,24 @@ void DCompBackdrop::shutdown() noexcept {
     impl_->d2dTargetBitmap.Reset();
     impl_->backBufferRtv.Reset();
     impl_->d2dContext.Reset();
+    if (impl_->classicTarget) {
+        (void)impl_->classicTarget->SetRoot(nullptr);
+    }
     impl_->classicVisual.Reset();
     impl_->classicTarget.Reset();
-    impl_->foregroundSurface.Reset();
-    impl_->hostBackdropBrush.Reset();
-    impl_->foregroundVisual.Reset();
-    impl_->backdropVisual.Reset();
-    impl_->rootVisual.Reset();
-    impl_->desktopTarget.Reset();
-    impl_->compositor.Reset();
+    if (impl_->desktopTarget) {
+        ComPtr<WUC::ICompositionTarget> compTarget;
+        if (SUCCEEDED(impl_->desktopTarget.As(&compTarget)) && compTarget) {
+            (void)compTarget->put_Root(nullptr);
+        }
+    }
+    closeAndResetWinRt(impl_->foregroundSurface);
+    closeAndResetWinRt(impl_->hostBackdropBrush);
+    closeAndResetWinRt(impl_->foregroundVisual);
+    closeAndResetWinRt(impl_->backdropVisual);
+    closeAndResetWinRt(impl_->rootVisual);
+    closeAndResetWinRt(impl_->desktopTarget);
+    closeAndResetWinRt(impl_->compositor);
     impl_->swapChain.Reset();
     impl_->usingWinRtComposition = false;
     impl_->hasHostBackdrop = false;

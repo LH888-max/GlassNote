@@ -62,6 +62,7 @@ struct GlassNoteWindow::Impl {
     uint16_t pendingHighSurrogate = 0;
     domain::RectI sizeMoveStartBounds{};
     double lastFrameMs = 0.0;
+    uint64_t renderedFrameCount = 0u;
 
     [[nodiscard]] int32_t dipPx(float dip) const noexcept;
     void updateRichEditLayout();

@@ -218,10 +218,10 @@ void NoteChromeController::buildDrawList(
         const kit::RectF lblAct{innerX, layout_.activeSliderRect.y, 50.0f, 20.0f};
         const kit::RectF valAct{innerR - 32.0f, layout_.activeSliderRect.y, 32.0f, 20.0f};
         const std::string actPct = formatPercent(activeOp);
-        outList.addText(lblAct, "Active", tokens.secondaryText, 11.0f, kit::TextAlign::Left);
+        outList.addText(lblAct, "活跃", tokens.secondaryText, 11.0f, kit::TextAlign::Left);
         outList.addText(valAct, actPct, tokens.primaryText, 11.0f, kit::TextAlign::Right, false, true);
         if (outAudit != nullptr) {
-            outAudit->push_back({"lbl_active", kit::LayoutAuditKind::Label, 3u, lblAct, "Active", 11.0f, 1.0f});
+            outAudit->push_back({"lbl_active", kit::LayoutAuditKind::Label, 3u, lblAct, "活跃", 11.0f, 1.0f});
             outAudit->push_back({"val_active", kit::LayoutAuditKind::Label, 3u, valAct, actPct, 11.0f, 1.0f});
         }
         kit::drawGlassSlider(
@@ -235,10 +235,10 @@ void NoteChromeController::buildDrawList(
         const kit::RectF lblInact{innerX, layout_.inactiveSliderRect.y, 50.0f, 20.0f};
         const kit::RectF valInact{innerR - 32.0f, layout_.inactiveSliderRect.y, 32.0f, 20.0f};
         const std::string inactPct = formatPercent(inactiveOp);
-        outList.addText(lblInact, "Idle", tokens.secondaryText, 11.0f, kit::TextAlign::Left);
+        outList.addText(lblInact, "失焦", tokens.secondaryText, 11.0f, kit::TextAlign::Left);
         outList.addText(valInact, inactPct, tokens.primaryText, 11.0f, kit::TextAlign::Right, false, true);
         if (outAudit != nullptr) {
-            outAudit->push_back({"lbl_idle", kit::LayoutAuditKind::Label, 4u, lblInact, "Idle", 11.0f, 1.0f});
+            outAudit->push_back({"lbl_idle", kit::LayoutAuditKind::Label, 4u, lblInact, "失焦", 11.0f, 1.0f});
             outAudit->push_back({"val_idle", kit::LayoutAuditKind::Label, 4u, valInact, inactPct, 11.0f, 1.0f});
         }
         kit::drawGlassSlider(
@@ -250,9 +250,9 @@ void NoteChromeController::buildDrawList(
             outAudit);
 
         const kit::RectF lblFade{innerX, layout_.fadeToggleRect.y, innerR - innerX - 42.0f, 20.0f};
-        outList.addText(lblFade, "Fade on blur", tokens.secondaryText, 11.0f, kit::TextAlign::Left);
+        outList.addText(lblFade, "失焦淡化", tokens.secondaryText, 11.0f, kit::TextAlign::Left);
         if (outAudit != nullptr) {
-            outAudit->push_back({"lbl_fade", kit::LayoutAuditKind::Label, 5u, lblFade, "Fade on blur", 11.0f, 1.0f});
+            outAudit->push_back({"lbl_fade", kit::LayoutAuditKind::Label, 5u, lblFade, "失焦淡化", 11.0f, 1.0f});
         }
         kit::drawToggleSwitch(
             outList,
@@ -283,7 +283,7 @@ void NoteChromeController::buildDrawList(
         kit::drawSegmentedPill(outList, seg, tokens, outAudit);
 
         const float innerX = layout_.popoverRect.x + 10.0f;
-        const std::string sizeText = "Size " + formatPt(effFont.sizePt);
+        const std::string sizeText = "字号 " + formatPt(effFont.sizePt);
         const kit::RectF lblSize{innerX, layout_.fontSizeMinusRect.y, layout_.fontSizeMinusRect.x - innerX - 6.0f, 22.0f};
         outList.addText(lblSize, sizeText, tokens.primaryText, 11.5f, kit::TextAlign::Left, false, true);
         if (outAudit != nullptr) {

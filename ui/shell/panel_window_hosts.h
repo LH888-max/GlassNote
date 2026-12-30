@@ -64,7 +64,9 @@ public:
 
 private:
     [[nodiscard]] ui::kit::ThemeTokens currentTokens() const noexcept;
-    [[nodiscard]] gfx::GlassSurfaceStyle makePanelStyle(float cornerRadiusDip) const noexcept;
+    [[nodiscard]] gfx::GlassSurfaceStyle makePanelStyle(
+        float cornerRadiusDip,
+        std::optional<gfx::BackdropTier> tierOverride = std::nullopt) const noexcept;
     [[nodiscard]] domain::RectI computeCenteredPhysicalRect(float widthDip, float heightDip) const noexcept;
 
     void rebuildTrayMenuOverlay(bool repaint = true);

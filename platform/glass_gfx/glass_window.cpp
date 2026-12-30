@@ -120,10 +120,13 @@ void GlassNoteWindow::Impl::renderFrame() {
         (void)hub->handleDeviceLost(err);
         return;
     }
-    if (SUCCEEDED(presHr) && !firstFramePresented) {
-        firstFramePresented = true;
-        if (callbacks.onFirstFramePresented) {
-            callbacks.onFirstFramePresented();
+    if (SUCCEEDED(presHr)) {
+        ++renderedFrameCount;
+        if (!firstFramePresented) {
+            firstFramePresented = true;
+            if (callbacks.onFirstFramePresented) {
+                callbacks.onFirstFramePresented();
+            }
         }
     }
 }
@@ -244,6 +247,8 @@ void GlassNoteWindow::destroy() noexcept {
     impl_->hub = nullptr;
     impl_->focused = false;
     impl_->hovering = false;
+    impl_->renderedFrameCount = 0u;
+    impl_->firstFramePresented = false;
 }
 
 bool GlassNoteWindow::isCreated() const noexcept { return impl_ && impl_->hwnd != nullptr; }
@@ -394,6 +399,13 @@ void GlassNoteWindow::requestRepaint() {
     }
 }
 
+void GlassNoteWindow::paintNow() {
+    if (isCreated()) {
+        ::InvalidateRect(impl_->hwnd, nullptr, FALSE);
+        ::UpdateWindow(impl_->hwnd);
+    }
+}
+
 void GlassNoteWindow::scheduleOneShot(uint32_t delayMs, std::function<void()> callback) {
     if (!isCreated()) {
         return;
@@ -450,6 +462,7 @@ BackdropTier GlassNoteWindow::activeTier() const noexcept {
 }
 bool GlassNoteWindow::isUsingHostBackdrop() const noexcept { return impl_ && impl_->backdrop.isUsingHostBackdrop(); }
 double GlassNoteWindow::lastFrameDurationMs() const noexcept { return impl_ ? impl_->lastFrameMs : 0.0; }
+uint64_t GlassNoteWindow::renderedFrameCount() const noexcept { return impl_ ? impl_->renderedFrameCount : 0u; }
 uint32_t GlassNoteWindow::activeTimerCount() const noexcept {
     return impl_
         ? (impl_->richEdit.activeTimerCount()

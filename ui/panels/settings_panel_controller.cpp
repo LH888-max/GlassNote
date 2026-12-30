@@ -456,7 +456,10 @@ kit::UiDrawList SettingsPanelController::buildDrawList(
 
         drawRowCard(list, {kPadDip, r0 + stride * 2.0f, cardW, rowH}, "全局默认字体", tokens);
         kit::drawSegmentedPill(list, {
-            "font_seg", lo.fontSeg, {"UI", "雅黑", "等宽"},
+            "font_seg", lo.fontSeg,
+            {std::string(kit::kFontPresets[0].label),
+             std::string(kit::kFontPresets[1].label),
+             std::string(kit::kFontPresets[2].label)},
             kit::matchFontPresetIndex(settings_.defaultFont.family), hoveredFontIdx_, 1.0f, 11.0f, 512u
         }, tokens, audit);
         kit::drawGlassButton(list, {

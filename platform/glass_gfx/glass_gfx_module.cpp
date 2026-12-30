@@ -21,6 +21,21 @@ int GlassEventLoop::run(std::function<void()> onAfterDispatch) {
     return static_cast<int>(msg.wParam);
 }
 
+void GlassEventLoop::pumpPendingMessages(uint32_t maxMessages) {
+    MSG msg{};
+    for (uint32_t i = 0; i < maxMessages; ++i) {
+        if (!::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            break;
+        }
+        if (msg.message == WM_QUIT) {
+            ::PostQuitMessage(static_cast<int>(msg.wParam));
+            break;
+        }
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+    }
+}
+
 void GlassEventLoop::postQuit(int exitCode) noexcept {
     ::PostQuitMessage(exitCode);
 }

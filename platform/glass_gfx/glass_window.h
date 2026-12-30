@@ -100,6 +100,7 @@ public:
     void setDragAndResizeEnabled(bool dragEnabled, bool resizeEnabled);
     void setTopDragHintVisible(bool visible);
     void requestRepaint();
+    void paintNow();
 
     // Schedules a single-shot timer (immediately kills itself when fired; 0 polling timers).
     void scheduleOneShot(uint32_t delayMs, std::function<void()> callback);
@@ -115,6 +116,7 @@ public:
     [[nodiscard]] BackdropTier activeTier() const noexcept;
     [[nodiscard]] bool isUsingHostBackdrop() const noexcept;
     [[nodiscard]] double lastFrameDurationMs() const noexcept;
+    [[nodiscard]] uint64_t renderedFrameCount() const noexcept;
     [[nodiscard]] uint32_t activeTimerCount() const noexcept;
 
 private:
@@ -124,6 +126,7 @@ private:
 class GlassEventLoop final {
 public:
     static int run(std::function<void()> onAfterDispatch = {});
+    static void pumpPendingMessages(uint32_t maxMessages = 256u);
     static void postQuit(int exitCode = 0) noexcept;
 };
 
