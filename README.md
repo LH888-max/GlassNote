@@ -27,6 +27,9 @@ pwsh -NoProfile -File tools/dev.ps1 -Preset asan -Labels t1_core
 # 完整提交/发版门禁
 pwsh -NoProfile -File tools/gate.ps1 -IncludeAsan
 
+# 清理中间构建产物，保持工作区干净（每次迭代收官必跑）
+pwsh -NoProfile -File tools/clean.ps1
+
 # 启用本地 Git pre-commit 钩子（初始化 Git 仓库后执行一次）
 Set-Content -LiteralPath .git/hooks/pre-commit -Encoding ascii -Value "#!/bin/sh`npwsh -NoProfile -File tools/pre_commit_hook.ps1`nexit `$?`n"
 ```
