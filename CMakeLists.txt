@@ -412,6 +412,54 @@ if(GN_BUILD_TESTS)
 
         add_test(NAME test_ui_panels COMMAND gn_tests_t2_ui "[ui_panels]")
         set_tests_properties(test_ui_panels PROPERTIES LABELS "t2_ui;ui_panels")
+
+        if(NOT GN_ENABLE_ASAN)
+            add_executable(gn_tests_t3_perf
+                ui/shell/glass_style_adapter.h
+                ui/shell/glass_style_adapter.cpp
+                tests/t3_perf/test_perf_budgets.cpp
+            )
+            add_dependencies(gn_tests_t3_perf GlassNote)
+            target_link_libraries(gn_tests_t3_perf PRIVATE
+                gn_compile_options
+                gn_app
+                gn_platform
+                gn_glass_gfx
+                gn_ui_kit
+                gn_ui_note
+                gn_test_support
+                gn_catch2
+            )
+
+            add_test(NAME test_perf_cold_start COMMAND gn_tests_t3_perf "[cold_start]")
+            set_tests_properties(test_perf_cold_start PROPERTIES
+                LABELS "t3_perf;shell"
+                RESOURCE_LOCK desktop_window
+                TIMEOUT 60
+                ENVIRONMENT "GN_TEST_APP_EXE=$<TARGET_FILE:GlassNote>"
+            )
+
+            add_test(NAME test_perf_frame_time COMMAND gn_tests_t3_perf "[frame_time]")
+            set_tests_properties(test_perf_frame_time PROPERTIES
+                LABELS "t3_perf;shell"
+                RESOURCE_LOCK desktop_window
+                TIMEOUT 60
+            )
+
+            add_test(NAME test_perf_zero_leak COMMAND gn_tests_t3_perf "[zero_leak]")
+            set_tests_properties(test_perf_zero_leak PROPERTIES
+                LABELS "t3_perf;shell"
+                RESOURCE_LOCK desktop_window
+                TIMEOUT 60
+            )
+
+            add_test(NAME test_perf_ten_windows COMMAND gn_tests_t3_perf "[ten_windows]")
+            set_tests_properties(test_perf_ten_windows PROPERTIES
+                LABELS "t3_perf;shell"
+                RESOURCE_LOCK desktop_window
+                TIMEOUT 60
+            )
+        endif()
     endif()
 endif()
 

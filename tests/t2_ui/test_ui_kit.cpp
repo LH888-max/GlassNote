@@ -140,7 +140,7 @@ TEST_CASE("All 6 Liquid Glass primitives, 13 SF icons, ToastController, and WCAG
     drawGlassButton(uiList, {"b_sw", {48.0f, 16.0f, 20.0f, 20.0f}, std::nullopt, {}, tintPalette(NoteTint::Mist, false).capsuleGlow, false, false, true, false, 1.0f, 11.5f, 1u}, tokens, &audit);
     drawToggleSwitch(uiList, {"t_fade", {20.0f, 52.0f, 36.0f, 20.0f}, true, 1.0f, false, 1.0f, 2u}, tokens, &audit);
     drawGlassSlider(uiList, {"s_op", sliderRect, 0.2f, 1.0f, 0.85f, true, false, 1.0f, 3u}, tokens, &audit);
-    drawSegmentedPill(uiList, {"seg_f", segRect, {"UI", "YaHei", "Mono"}, 1u, std::nullopt, 1.0f, 11.0f, 4u}, tokens, &audit);
+    drawSegmentedPill(uiList, {"seg_f", segRect, {"标准", "雅黑", "等宽"}, 1u, std::nullopt, 1.0f, 11.0f, 4u}, tokens, &audit);
     drawToastPill(uiList, {300.0f, 220.0f}, "Saved", tokens, 1.0f, &audit);
 
     // Emit all 13 SF vector icons to verify zero degenerate geometry.
