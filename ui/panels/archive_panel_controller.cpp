@@ -445,131 +445,37 @@ ArchivePanelEvent ArchivePanelController::onKeyDown(uint32_t vkCode, bool ctrlDo
 
 ArchivePanelEvent ArchivePanelController::onChar(uint32_t codepoint) {
     ArchivePanelEvent ev{};
-    if (pendingRemoveId_.has_value() || codepoint < 0x20u || searchQuery_.size() >= 120u) {
-        return ev;
-    }
+    if (pendingRemoveId_.has_value() || codepoint < 0x20u || searchQuery_.size() >= 120u) return ev;
     appendUtf8(searchQuery_, codepoint);
     rebuildFilter();
     ev.visualDirty = true;
     return ev;
 }
 
-kit::UiDrawList ArchivePanelController::buildDrawList(
-    const kit::ThemeTokens& tokens,
-    kit::LayoutAuditList* audit) const {
-    kit::UiDrawList list;
-    const auto lo = computeLayout();
-
-    // Header title + tabular count + Close button
-    const kit::RectF titleRect{kPadDip + 2.0f, 14.0f, 76.0f, 26.0f};
-    list.addText(titleRect, "归档箱", tokens.primaryText, 15.0f, kit::TextAlign::Left, true);
-
-    const std::string countText = "共 " + std::to_string(filteredIndices_.size()) + " 条";
-    const kit::RectF countRect{titleRect.right() + 4.0f, 15.0f, 120.0f, 24.0f};
-    list.addText(countRect, countText, tokens.secondaryText, 11.5f, kit::TextAlign::Left, false, true);
-
-    kit::drawGlassButton(list, {
-        "archive_close", lo.closeBtn, kit::IconId::Close, {}, std::nullopt,
-        hoveredId_ == "archive_close", pressedId_ == "archive_close", false, false, 1.0f, 11.5f, 301u
-    }, tokens, audit);
-
-    // Search bar
-    list.addRoundedRect(lo.searchBox, tokens.itemCornerRadiusDip, tokens.inputFill, tokens.popoverBorder, 1.0f);
-    const kit::RectF searchIconRect{lo.searchBox.x + 10.0f, lo.searchBox.y + 10.0f, 14.0f, 14.0f};
-    kit::drawVectorIcon(list, kit::IconId::Search, searchIconRect, tokens.secondaryText, tokens.iconStrokeWidthDip);
-
-    const float queryW = std::max(40.0f, lo.searchBox.width - (searchQuery_.empty() ? 42.0f : 66.0f));
-    const kit::RectF queryRect{searchIconRect.right() + 8.0f, lo.searchBox.y, queryW, lo.searchBox.height};
-    if (searchQuery_.empty()) {
-        list.addText(queryRect, "输入关键词搜索归档便签...", tokens.secondaryText, 12.0f, kit::TextAlign::Left);
-    } else {
-        const std::string shown = truncateUtf8ToWidth(searchQuery_, queryW - 4.0f, 12.0f);
-        list.addText(queryRect, shown, tokens.primaryText, 12.0f, kit::TextAlign::Left);
-        kit::drawGlassButton(list, {
-            "archive_clear_search", lo.searchClearBtn, kit::IconId::Close, {}, std::nullopt,
-            hoveredId_ == "archive_clear_search", pressedId_ == "archive_clear_search", false, false, 1.0f, 11.0f, 302u
-        }, tokens, audit);
-    }
-
-    // Virtualized List Viewport — O(visible) draw strictly clipped to viewport
-    list.pushClip(lo.listViewport);
-    const auto [first, end] = visibleRowRange();
-    lastRenderedRows_ = (end > first) ? (end - first) : 0u;
-
-    if (filteredIndices_.empty()) {
-        const std::string emptyMsg = allNotes_.empty() ? "归档箱为空" : "未找到匹配的归档便签";
-        list.addText(lo.listViewport, emptyMsg, tokens.secondaryText, 13.0f, kit::TextAlign::Center);
-    } else {
-        for (size_t i = first; i < end; ++i) {
-            const auto& note = allNotes_[filteredIndices_[i]];
-            const auto rr = computeRowRects(i, lo);
-
-            list.addRoundedRect(rr.card, 12.0f, tokens.cardSurfaceFill, tokens.popoverBorder, 1.0f);
-            const auto pal = kit::tintPalette(note.tint, tokens.dark);
-            list.addCircle({rr.card.x + 16.0f, rr.card.y + 24.0f}, 5.0f, pal.capsuleGlow, tokens.outerHairline, 0.75f);
-
-            const float textX = rr.card.x + 30.0f;
-            const float textW = std::max(60.0f, rr.restoreBtn.x - textX - 10.0f);
-            list.addText({textX, rr.card.y + 12.0f, textW, 22.0f},
-                truncateUtf8ToWidth(displayTitleForNote(note), textW, 13.0f), tokens.primaryText, 13.0f, kit::TextAlign::Left, true);
-
-            const std::string body = collapseSingleLine(note.content);
-            list.addText({textX, rr.card.y + 38.0f, textW, 20.0f},
-                truncateUtf8ToWidth(body.empty() ? "（空白便签）" : body, textW, 11.5f), tokens.secondaryText, 11.5f, kit::TextAlign::Left);
-
-            const std::string restoreId = "restore:" + note.id;
-            const std::string removeId = "remove:" + note.id;
-            const bool auditRow = (audit != nullptr && rr.card.top() >= lo.listViewport.top()
-                && rr.card.bottom() <= lo.listViewport.bottom());
-            const uint32_t rowGroup = 400u + static_cast<uint32_t>(i - first);
-
-            kit::drawGlassButton(list, {
-                restoreId, rr.restoreBtn, kit::IconId::Restore, "恢复", std::nullopt,
-                hoveredId_ == restoreId, pressedId_ == restoreId, false, false, 1.0f, 11.5f, rowGroup
-            }, tokens, auditRow ? audit : nullptr);
-
-            kit::drawGlassButton(list, {
-                removeId, rr.removeBtn, kit::IconId::Trash, "清除", std::nullopt,
-                hoveredId_ == removeId, pressedId_ == removeId, false, true, 1.0f, 11.5f, rowGroup
-            }, tokens, auditRow ? audit : nullptr);
-        }
-
-        const float maxScroll = maxScrollDip();
-        if (maxScroll > 1.0f) {
-            const float totalH = static_cast<float>(filteredIndices_.size()) * kRowStrideDip - kRowGapDip;
-            const float thumbH = std::max(28.0f, lo.listViewport.height * (lo.listViewport.height / totalH));
-            const float ratio = scrollOffsetDip_ / maxScroll;
-            const float thumbY = lo.listViewport.y + (lo.listViewport.height - thumbH) * ratio;
-            const kit::RectF thumbRect{lo.listViewport.right() - 4.0f, thumbY, 4.0f, thumbH};
-            list.addRoundedRect(thumbRect, 2.0f, tokens.dragHandlePill);
+ArchivePanelEvent ArchivePanelController::onTextInput(std::string_view utf8) {
+    ArchivePanelEvent ev{};
+    if (pendingRemoveId_.has_value() || utf8.empty()) return ev;
+    std::string clean;
+    clean.reserve(utf8.size());
+    bool prevSpace = false;
+    for (char ch : utf8) {
+        if (ch == '\r' || ch == '\n' || ch == '\t' || ch == ' ') {
+            if (!prevSpace) {
+                clean.push_back(' ');
+                prevSpace = true;
+            }
+        } else if (static_cast<unsigned char>(ch) >= 0x20u) {
+            clean.push_back(ch);
+            prevSpace = false;
         }
     }
-    list.popClip();
-
-    // Two-step permanent removal confirmation modal (default focus strictly on Cancel)
-    if (pendingRemoveId_.has_value()) {
-        list.addRoundedRect({0.0f, 0.0f, viewportDip_.width, viewportDip_.height}, tokens.windowCornerRadiusDip, tokens.modalScrim);
-        list.addRoundedRect(lo.modalCard, 16.0f, tokens.popoverSurfaceFill, tokens.popoverBorder, 1.0f);
-
-        const float mTextW = lo.modalCard.width - 32.0f;
-        list.addText({lo.modalCard.x + 16.0f, lo.modalCard.y + 18.0f, mTextW, 24.0f}, "确认彻底清除？", tokens.primaryText, 14.5f, kit::TextAlign::Left, true);
-        list.addText({lo.modalCard.x + 16.0f, lo.modalCard.y + 46.0f, mTextW, 22.0f}, "清除后无法找回该归档便签内容。", tokens.secondaryText, 12.0f, kit::TextAlign::Left);
-        list.addText({lo.modalCard.x + 16.0f, lo.modalCard.y + 74.0f, mTextW, 22.0f}, truncateUtf8ToWidth(pendingRemoveTitle_, mTextW, 11.5f), tokens.primaryText, 11.5f, kit::TextAlign::Left);
-
-        kit::drawGlassButton(list, {
-            "modal_cancel", lo.modalCancelBtn, std::nullopt, "取消", std::nullopt,
-            hoveredId_ == "modal_cancel", pressedId_ == "modal_cancel",
-            confirmFocus_ == ArchiveConfirmFocus::Cancel, false, 1.0f, 12.0f, 399u
-        }, tokens, audit);
-
-        kit::drawGlassButton(list, {
-            "modal_confirm", lo.modalConfirmBtn, std::nullopt, "彻底清除", std::nullopt,
-            hoveredId_ == "modal_confirm", pressedId_ == "modal_confirm",
-            confirmFocus_ == ArchiveConfirmFocus::ConfirmPurge, true, 1.0f, 12.0f, 399u
-        }, tokens, audit);
-    }
-
-    return list;
+    if (clean.empty()) return ev;
+    const size_t avail = searchQuery_.size() < 120u ? (120u - searchQuery_.size()) : 0u;
+    if (avail == 0u) return ev;
+    searchQuery_.append(clean.data(), utf8SafePrefixLen(clean, avail));
+    rebuildFilter();
+    ev.visualDirty = true;
+    return ev;
 }
 
 } // namespace gn::ui::panels

@@ -42,6 +42,10 @@ void NoteChromeController::updateOpacityTarget(
 void NoteChromeController::onFocusChanged(
     bool focused, const domain::NoteModel& note, const domain::AppSettings& settings) noexcept {
     focused_ = focused;
+    if (!focused_) {
+        contextMenuOpen_ = false;
+        hoveredContextIdx_.reset();
+    }
     if (!focused_ && popover_ != NotePopoverKind::None) {
         popover_ = NotePopoverKind::None;
         dragTarget_ = ActiveDragTarget::None;
@@ -113,6 +117,10 @@ bool NoteChromeController::advanceAnimations(float dtSec) noexcept {
 
 NoteChromeEvent NoteChromeController::handleEscapeKey(
     const domain::NoteModel& note, const domain::AppSettings& settings) noexcept {
+    if (contextMenuOpen_) {
+        closeContextMenu();
+        return {};
+    }
     if (popover_ != NotePopoverKind::None) {
         closePopover(note, settings);
         return {};
@@ -128,6 +136,8 @@ NoteChromeEvent NoteChromeController::handleEscapeKey(
 
 void NoteChromeController::openPopover(
     NotePopoverKind kind, const domain::NoteModel& note, const domain::AppSettings& settings) noexcept {
+    contextMenuOpen_ = false;
+    hoveredContextIdx_.reset();
     popover_ = (popover_ == kind) ? NotePopoverKind::None : kind;
     dragTarget_ = ActiveDragTarget::None;
     if (popover_ != NotePopoverKind::None) {
@@ -161,11 +171,36 @@ void NoteChromeController::closePopover(
     }
 }
 
+void NoteChromeController::openContextMenu(
+    kit::PointF anchorDip,
+    bool canUndo,
+    bool canRedo,
+    const domain::NoteModel& note,
+    const domain::AppSettings& settings) noexcept {
+    closePopover(note, settings);
+    contextMenuOpen_ = true;
+    ctxCanUndo_ = canUndo;
+    ctxCanRedo_ = canRedo;
+    contextMenuAnchorDip_ = anchorDip;
+    hoveredContextIdx_.reset();
+    if (layout_.viewport.isValid()) {
+        recomputeLayout(layout_.viewport);
+    }
+}
+
+void NoteChromeController::closeContextMenu() noexcept {
+    contextMenuOpen_ = false;
+    hoveredContextIdx_.reset();
+}
+
 void NoteChromeController::showToast(std::string message, uint32_t durationMs) {
     toast_.show(std::move(message), durationMs);
 }
 
 bool NoteChromeController::hitTestInteractive(kit::PointF ptDip) const noexcept {
+    if (contextMenuOpen_ && layout_.contextMenuRect.contains(ptDip)) {
+        return true;
+    }
     if (popover_ != NotePopoverKind::None && layout_.popoverRect.contains(ptDip)) {
         return true;
     }
@@ -202,7 +237,21 @@ NoteChromeEvent NoteChromeController::onPointerMove(
     bool* outVisualDirty) noexcept {
     const bool prevInPopover = popover_ != NotePopoverKind::None && layout_.popoverRect.contains(lastPointerDip_);
     const auto prevHovered = hoveredToolbar_;
+    const auto prevCtxHover = hoveredContextIdx_;
     lastPointerDip_ = ptDip;
+    if (contextMenuOpen_) {
+        hoveredContextIdx_.reset();
+        for (size_t i = 0; i < layout_.contextMenuItems.size(); ++i) {
+            if (layout_.contextMenuItems[i].rect.contains(ptDip)) {
+                hoveredContextIdx_ = i;
+                break;
+            }
+        }
+        if (outVisualDirty != nullptr) {
+            *outVisualDirty = (hoveredContextIdx_ != prevCtxHover);
+        }
+        return {};
+    }
     if (dragTarget_ != ActiveDragTarget::None) {
         if (outVisualDirty != nullptr) *outVisualDirty = true;
         return applySliderDrag(ptDip.x, note, settings);
@@ -226,6 +275,25 @@ NoteChromeEvent NoteChromeController::onPointerMove(
 NoteChromeEvent NoteChromeController::onPointerDown(
     kit::PointF ptDip, const domain::NoteModel& note, const domain::AppSettings& settings) noexcept {
     lastPointerDip_ = ptDip;
+
+    if (contextMenuOpen_) {
+        if (!layout_.contextMenuRect.contains(ptDip)) {
+            closeContextMenu();
+            return {};
+        }
+        for (const auto& item : layout_.contextMenuItems) {
+            if (item.rect.contains(ptDip)) {
+                closeContextMenu();
+                if (!item.enabled) {
+                    return {};
+                }
+                NoteChromeEvent ev{};
+                ev.kind = item.action;
+                return ev;
+            }
+        }
+        return {};
+    }
 
     if (popover_ == NotePopoverKind::Appearance) {
         if (!layout_.popoverRect.contains(ptDip) && !layout_.pillBar.contains(ptDip)) {

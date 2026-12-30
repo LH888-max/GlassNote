@@ -566,3 +566,112 @@ TEST_CASE("WindowlessRichEdit attached to real PerMonitorV2 HWND preserves full-
     CHECK(std::abs(caretXDip - textMaxXDip) <= 10.0f);
     CHECK(hasOverflow);
 }
+
+TEST_CASE("WindowlessRichEdit interactive checklist toggles by click, renders accent checkmark, supports Undo/Redo & keyboard flows", "[glass_gfx][checklist]") {
+    (void)::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    D2DDeviceHub hub;
+    std::string err;
+    REQUIRE(hub.initialize({.preferHardwareD3D = false, .offscreenOnly = true}, err));
+
+    WindowlessRichEdit editor;
+    REQUIRE(editor.initialize(nullptr, err));
+    editor.setFont({"Microsoft YaHei UI", 13.5f});
+    editor.setTextColor({0.08f, 0.08f, 0.10f, 1.0f});
+    editor.setMutedTextColor({0.55f, 0.57f, 0.62f, 1.0f});
+    editor.setLayoutRectDip(14.0f, 42.0f, 292.0f, 220.0f, 1.5f);
+
+    // 1. Markdown round-trip: - [ ] and - [x] load cleanly without raw brackets and serialize back verbatim.
+    const std::string md = "标题行\r\n- [ ] 待办一\r\n- [x] 已完成二";
+    editor.setTextUtf8(md);
+    CHECK(editor.getTextUtf8() == md);
+
+    // Render once so checkbox hitboxes are populated and verify blue accent pixels exist for checked row.
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2dCtx;
+    REQUIRE(SUCCEEDED(hub.internalImpl()->d2dDevice->CreateDeviceContext(
+        D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dCtx.GetAddressOf())));
+    const uint32_t bmpW = 480;
+    const uint32_t bmpH = 420;
+    D2D1_BITMAP_PROPERTIES1 targetProps = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> targetBmp;
+    REQUIRE(SUCCEEDED(d2dCtx->CreateBitmap(D2D1::SizeU(bmpW, bmpH), nullptr, 0, &targetProps, targetBmp.GetAddressOf())));
+    d2dCtx->SetTarget(targetBmp.Get());
+
+    auto countBluePixels = [&]() -> size_t {
+        d2dCtx->BeginDraw();
+        d2dCtx->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        REQUIRE(editor.drawD2D(d2dCtx.Get(), {0.0f, 0.478f, 1.0f, 1.0f}));
+        REQUIRE(SUCCEEDED(d2dCtx->EndDraw()));
+
+        D2D1_BITMAP_PROPERTIES1 readProps = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> cpuBmp;
+        REQUIRE(SUCCEEDED(d2dCtx->CreateBitmap(D2D1::SizeU(bmpW, bmpH), nullptr, 0, &readProps, cpuBmp.GetAddressOf())));
+        REQUIRE(SUCCEEDED(cpuBmp->CopyFromBitmap(nullptr, targetBmp.Get(), nullptr)));
+        D2D1_MAPPED_RECT mapped{};
+        REQUIRE(SUCCEEDED(cpuBmp->Map(D2D1_MAP_OPTIONS_READ, &mapped)));
+        size_t blueCount = 0;
+        for (uint32_t y = 0; y < bmpH; ++y) {
+            const uint8_t* row = mapped.bits + static_cast<size_t>(y) * mapped.pitch;
+            for (uint32_t x = 0; x < bmpW; ++x) {
+                if (row[x * 4 + 0] > 200 && row[x * 4 + 2] < 80) {
+                    ++blueCount;
+                }
+            }
+        }
+        cpuBmp->Unmap();
+        return blueCount;
+    };
+
+    const size_t blueInitial = countBluePixels();
+    CHECK(blueInitial >= 80u); // Checked row #2 renders solid accent circular checkbox.
+
+    // 2. Click unchecked row #1's exact left gutter checkbox -> toggles to "- [x] 待办一" and doubles accent pixels.
+    std::string notified;
+    editor.setTextChangedCallback([&](std::string_view utf8) { notified = std::string(utf8); });
+    REQUIRE(editor.checklistHitCount() == 2u);
+    int32_t hitX = 0, hitY = 0;
+    REQUIRE(editor.checklistHitCenterPx(0u, hitX, hitY));
+    LRESULT clickRes = 0;
+    REQUIRE(editor.handleWindowMessage(WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(hitX, hitY), clickRes));
+    CHECK(editor.getTextUtf8() == "标题行\r\n- [x] 待办一\r\n- [x] 已完成二");
+    CHECK(notified == "标题行\r\n- [x] 待办一\r\n- [x] 已完成二");
+    const size_t blueBothChecked = countBluePixels();
+    CHECK(blueBothChecked > blueInitial + 60u);
+
+    // 3. Undo & Redo cleanly revert and reapply checkbox toggle.
+    CHECK(editor.canUndo());
+    editor.undo();
+    CHECK(editor.getTextUtf8() == md);
+    CHECK(editor.canRedo());
+    editor.redo();
+    CHECK(editor.getTextUtf8() == "标题行\r\n- [x] 待办一\r\n- [x] 已完成二");
+
+    // 4. Toolbar toggleChecklistOnSelection toggles the active line (line 0), not blindly the last line!
+    editor.setTextUtf8("第一行\r\n第二行");
+    editor.toggleChecklistOnSelection(); // Cursor is at start of line 0
+    CHECK(editor.getTextUtf8() == "- [ ] 第一行\r\n第二行");
+    CHECK(editor.isSelectionInChecklist());
+    editor.toggleChecklistOnSelection();
+    CHECK(editor.getTextUtf8() == "第一行\r\n第二行");
+    CHECK_FALSE(editor.isSelectionInChecklist());
+
+    // 5. Typing "[] " at start of line converts it to an interactive unchecked checklist item.
+    editor.setTextUtf8("");
+    LRESULT unused = 0;
+    editor.handleWindowMessage(WM_CHAR, static_cast<WPARAM>(L'['), 0, unused);
+    editor.handleWindowMessage(WM_CHAR, static_cast<WPARAM>(L']'), 0, unused);
+    editor.handleWindowMessage(WM_CHAR, static_cast<WPARAM>(L' '), 0, unused);
+    CHECK(editor.isSelectionInChecklist());
+    CHECK(editor.getTextUtf8() == "- [ ] ");
+
+    // Pressing Enter on an empty checklist line exits checklist mode cleanly.
+    editor.handleWindowMessage(WM_KEYDOWN, VK_RETURN, 0, unused);
+    CHECK_FALSE(editor.isSelectionInChecklist());
+    CHECK(editor.getTextUtf8() == "");
+
+    editor.shutdown();
+    hub.shutdown();
+}

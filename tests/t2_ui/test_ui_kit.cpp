@@ -72,16 +72,17 @@ TEST_CASE("Squircle geometry, concentric radii, and layout auditor catch real la
         CHECK(pt.y <= 300.01f);
     }
 
-    // Prove layout auditor is non-vacuous: catches zero-size, out-of-bounds, overlap, truncation.
+    // Prove layout auditor is non-vacuous: catches zero-size, out-of-bounds, overlap, truncation, missing tooltip.
     std::vector<LayoutAuditBox> defective = {
         {"zero", LayoutAuditKind::Control, 1u, {0.0f, 0.0f, 0.0f, 20.0f}, {}, 12.0f, 2.0f},
         {"oob", LayoutAuditKind::Control, 1u, {190.0f, 10.0f, 30.0f, 20.0f}, {}, 12.0f, 2.0f},
         {"ov_a", LayoutAuditKind::Control, 2u, {10.0f, 10.0f, 40.0f, 20.0f}, {}, 12.0f, 2.0f},
         {"ov_b", LayoutAuditKind::Control, 2u, {30.0f, 10.0f, 40.0f, 20.0f}, {}, 12.0f, 2.0f},
         {"trunc", LayoutAuditKind::Label, 0u, {10.0f, 50.0f, 32.0f, 20.0f}, "VeryLongLabelText", 12.0f, 4.0f},
+        {"notip", LayoutAuditKind::Control, 3u, {10.0f, 90.0f, 24.0f, 22.0f}, {}, 12.0f, 2.0f, {}, true},
     };
     const auto issues = auditLayoutBoxes(defective, {200.0f, 160.0f});
-    CHECK(issues.size() >= 4u);
+    CHECK(issues.size() >= 5u);
 }
 
 TEST_CASE("All 6 Liquid Glass primitives, 13 SF icons, ToastController, and WCAG popover contrast pass on WARP", "[ui_kit]") {
@@ -136,8 +137,8 @@ TEST_CASE("All 6 Liquid Glass primitives, 13 SF icons, ToastController, and WCAG
     UiDrawList uiList;
     LayoutAuditList audit;
     drawGlassPillBar(uiList, {16.0f, 12.0f, 268.0f, 28.0f}, tokens, 1.0f, &audit);
-    drawGlassButton(uiList, {"b_pin", {22.0f, 16.0f, 20.0f, 20.0f}, IconId::PinFilled, {}, std::nullopt, true, false, true, false, 1.0f, 11.5f, 1u}, tokens, &audit);
-    drawGlassButton(uiList, {"b_sw", {48.0f, 16.0f, 20.0f, 20.0f}, std::nullopt, {}, tintPalette(NoteTint::Mist, false).capsuleGlow, false, false, true, false, 1.0f, 11.5f, 1u}, tokens, &audit);
+    drawGlassButton(uiList, {"b_pin", {22.0f, 16.0f, 20.0f, 20.0f}, IconId::PinFilled, {}, std::nullopt, true, false, true, false, 1.0f, 11.5f, 1u, "置顶便签"}, tokens, &audit);
+    drawGlassButton(uiList, {"b_sw", {48.0f, 16.0f, 20.0f, 20.0f}, std::nullopt, {}, tintPalette(NoteTint::Mist, false).capsuleGlow, false, false, true, false, 1.0f, 11.5f, 1u, "雾霭蓝"}, tokens, &audit);
     drawToggleSwitch(uiList, {"t_fade", {20.0f, 52.0f, 36.0f, 20.0f}, true, 1.0f, false, 1.0f, 2u}, tokens, &audit);
     drawGlassSlider(uiList, {"s_op", sliderRect, 0.2f, 1.0f, 0.85f, true, false, 1.0f, 3u}, tokens, &audit);
     drawSegmentedPill(uiList, {"seg_f", segRect, {"标准", "雅黑", "等宽"}, 1u, std::nullopt, 1.0f, 11.0f, 4u}, tokens, &audit);

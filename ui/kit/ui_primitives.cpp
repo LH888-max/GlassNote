@@ -131,6 +131,7 @@ void drawGlassButton(
     }
 
     if (audit != nullptr) {
+        const bool isIconOnly = (spec.icon.has_value() && spec.label.empty()) || spec.swatchFill.has_value();
         audit->push_back({
             spec.id,
             LayoutAuditKind::Control,
@@ -139,6 +140,8 @@ void drawGlassButton(
             spec.label,
             spec.fontSizeDip,
             auditHPad,
+            spec.tooltip,
+            isIconOnly,
         });
     }
 }
@@ -381,6 +384,47 @@ void drawToastPill(
     if (audit != nullptr) {
         audit->push_back({"toast_pill", LayoutAuditKind::Label, 0u, rect, std::string(message), 11.5f, 8.0f});
     }
+}
+
+RectF computeTooltipRect(
+    SizeF viewportDip, RectF anchorDip, std::string_view text, float fontSizeDip) noexcept {
+    if (text.empty() || !anchorDip.isValid() || viewportDip.width < 40.0f || viewportDip.height < 40.0f) {
+        return {};
+    }
+    const float maxW = std::max(40.0f, viewportDip.width - 12.0f);
+    const float w = std::clamp(estimateTextWidthDip(text, fontSizeDip) + 18.0f, std::min(44.0f, maxW), maxW);
+    const float h = 24.0f;
+    float x = anchorDip.center().x - w * 0.5f;
+    x = std::clamp(x, 6.0f, std::max(6.0f, viewportDip.width - w - 6.0f));
+    float y = anchorDip.bottom() + 6.0f;
+    if (y + h > viewportDip.height - 6.0f) {
+        y = std::max(6.0f, anchorDip.top() - h - 6.0f);
+    }
+    return {x, y, w, h};
+}
+
+void drawGlassTooltip(
+    UiDrawList& list,
+    SizeF viewportDip,
+    RectF anchorDip,
+    std::string_view text,
+    const ThemeTokens& tokens,
+    float opacity) {
+    const float alpha = std::clamp(opacity, 0.0f, 1.0f);
+    if (text.empty() || alpha <= 0.01f) {
+        return;
+    }
+    const RectF rect = computeTooltipRect(viewportDip, anchorDip, text, 11.0f);
+    if (!rect.isValid()) {
+        return;
+    }
+    list.addRoundedRect(
+        rect,
+        8.0f,
+        scaleAlpha(tokens.toastFill, alpha * 0.96f),
+        scaleAlpha(tokens.popoverBorder, alpha),
+        1.0f);
+    list.addText(rect, std::string(text), scaleAlpha(tokens.toastText, alpha), 11.0f, TextAlign::Center, false);
 }
 
 } // namespace gn::ui::kit

@@ -112,6 +112,14 @@ std::vector<LayoutAuditIssue> auditLayoutBoxes(
             || box.bounds.bottom() > viewportDip.height + tol) {
             issues.push_back({LayoutAuditIssueKind::OutOfBounds, box.id, {}, "exceeds viewport"});
         }
+        if (box.requireTooltip && box.tooltip.empty()) {
+            issues.push_back({
+                LayoutAuditIssueKind::MissingTooltip,
+                box.id,
+                {},
+                "icon-only button missing hover tooltip",
+            });
+        }
         if (!box.text.empty()) {
             const float avail = std::max(0.0f, box.bounds.width - box.horizontalPaddingDip * 2.0f);
             const float needed = estimateTextWidthDip(box.text, box.fontSizeDip);

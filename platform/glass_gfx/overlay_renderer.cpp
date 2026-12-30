@@ -144,6 +144,14 @@ void OverlayRenderer::draw(
                 }
                 (void)fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
                 (void)fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                // Attach DirectWrite character ellipsis trimming so single-line text never slices mid-glyph.
+                Microsoft::WRL::ComPtr<IDWriteInlineObject> ellipsisSign;
+                if (SUCCEEDED(dwriteFactory->CreateEllipsisTrimmingSign(fmt.Get(), ellipsisSign.GetAddressOf()))
+                    && ellipsisSign) {
+                    DWRITE_TRIMMING trimming{};
+                    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+                    (void)fmt->SetTrimming(&trimming, ellipsisSign.Get());
+                }
 
                 Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
                 if (SUCCEEDED(dwriteFactory->CreateTextLayout(

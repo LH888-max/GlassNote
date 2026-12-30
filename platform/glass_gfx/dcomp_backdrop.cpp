@@ -3,6 +3,7 @@
 #include "domain/note_types.h"
 #include "glass_gfx/dcomp_effects_internal.h"
 
+#include <dwmapi.h>
 #include <roapi.h>
 #include <windows.foundation.h>
 #include <windows.ui.composition.desktop.h>
@@ -325,6 +326,9 @@ bool DCompBackdrop::initialize(
     }
 
     if (impl_->tryInitWinRtComposition(style)) {
+        // Request native Win11 hardware drop shadow on rounded glass windows (gracefully ignored on older OS).
+        const DWORD cornerPref = (style.cornerRadiusDip >= 10.0f) ? 2u /* DWMWCP_ROUND */ : 3u /* DWMWCP_ROUNDSMALL */;
+        (void)::DwmSetWindowAttribute(hwnd, 33u /* DWMWA_WINDOW_CORNER_PREFERENCE */, &cornerPref, sizeof(cornerPref));
         impl_->tier = (style.tier == BackdropTier::DirectComposition && impl_->hasHostBackdrop && impl_->blurEffectActive)
             ? BackdropTier::DirectComposition
             : (style.tier == BackdropTier::HighContrastSolid

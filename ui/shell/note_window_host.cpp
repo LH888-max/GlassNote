@@ -217,7 +217,8 @@ bool NoteWindowHost::createAndShow(
         const auto* n = services_.noteManager->findActive(noteId_);
         if (n == nullptr) return false;
         const bool consumed = chrome_.hitTestInteractive({dipX, dipY})
-            || chrome_.activePopover() != ui::note::NotePopoverKind::None;
+            || chrome_.activePopover() != ui::note::NotePopoverKind::None
+            || chrome_.isContextMenuOpen();
         const auto ev = chrome_.onPointerDown({dipX, dipY}, *n, services_.prefs->get());
         if (ev.kind != ui::note::NoteChromeEventKind::None) {
             applyChromeEvent(ev);
@@ -231,6 +232,17 @@ bool NoteWindowHost::createAndShow(
         }
         return false;
     };
+    cb.onContextMenuRequested = [this](float dipX, float dipY) -> bool {
+        if (dock_.isCapsuleVisualMode()) return false;
+        const auto* n = services_.noteManager->findActive(noteId_);
+        if (n == nullptr) return false;
+        auto* surface = window_.textSurface();
+        const bool canUndo = surface != nullptr && surface->canUndo();
+        const bool canRedo = surface != nullptr && surface->canRedo();
+        chrome_.openContextMenu({dipX, dipY}, canUndo, canRedo, *n, services_.prefs->get());
+        rebuildOverlay();
+        return true;
+    };
     cb.onPointerUp = [this](float dipX, float dipY) -> bool {
         (void)chrome_.onPointerUp({dipX, dipY});
         rebuildOverlay();
@@ -240,7 +252,7 @@ bool NoteWindowHost::createAndShow(
         (void)chrome_.onPointerUp({-1.0f, -1.0f});
         rebuildOverlay();
     };
-    cb.onKeyDown = [this](uint32_t vkCode, bool ctrlDown, bool shiftDown) -> bool {
+    cb.onKeyDown = [this](uint32_t vkCode, bool ctrlDown, bool shiftDown, bool) -> bool {
         const auto* n = services_.noteManager->findActive(noteId_);
         if (n == nullptr) return false;
         if (vkCode == kVkEscape) {
@@ -400,125 +412,6 @@ void NoteWindowHost::showToast(std::string message) {
     chrome_.showToast(std::move(message), currentTokens().toastDurationMs);
     rebuildOverlay();
     scheduleTimersIfNeeded();
-}
-
-void NoteWindowHost::applyChromeEvent(const ui::note::NoteChromeEvent& ev) {
-    const auto* note = services_.noteManager->findActive(noteId_);
-    if (note == nullptr) return;
-
-    switch (ev.kind) {
-        case ui::note::NoteChromeEventKind::None:
-            break;
-        case ui::note::NoteChromeEventKind::CreateNewNote:
-            if (services_.onCreateNewNoteRequested) services_.onCreateNewNoteRequested();
-            break;
-        case ui::note::NoteChromeEventKind::TogglePin:
-            if (services_.noteManager->updateAlwaysOnTop(noteId_, ev.flagValue)) {
-                window_.setAlwaysOnTop(ev.flagValue);
-                showToast(ev.flagValue ? "已置顶" : "已取消置顶");
-                scheduleTimersIfNeeded();
-            }
-            break;
-        case ui::note::NoteChromeEventKind::ChangeTint:
-            if (services_.noteManager->updateTint(noteId_, ev.tint)) {
-                refreshStyleAndOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        case ui::note::NoteChromeEventKind::ChangeActiveOpacity:
-            if (services_.noteManager->updateOpacityOverrides(
-                    noteId_, ev.opacityValue, note->inactiveOpacityOverride)) {
-                chrome_.syncInitialOpacity(ev.opacityValue);
-                window_.setOpacity(ev.opacityValue);
-                rebuildOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        case ui::note::NoteChromeEventKind::ChangeInactiveOpacity:
-            if (services_.noteManager->updateOpacityOverrides(
-                    noteId_, note->activeOpacityOverride, ev.opacityValue)) {
-                rebuildOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        case ui::note::NoteChromeEventKind::ToggleFadeWhenInactive: {
-            std::string err;
-            if (services_.prefsBus != nullptr) {
-                (void)services_.prefsBus->mutate(
-                    [flag = ev.flagValue](domain::AppSettings& s) { s.fadeWhenInactive = flag; }, err);
-            } else {
-                auto next = services_.prefs->get();
-                next.fadeWhenInactive = ev.flagValue;
-                (void)services_.prefs->update(std::move(next), err);
-            }
-            if (services_.onGlobalSettingsChanged) services_.onGlobalSettingsChanged();
-            rebuildOverlay();
-            break;
-        }
-        case ui::note::NoteChromeEventKind::ChangeFontSpec:
-            if (services_.noteManager->updateCustomFont(noteId_, ev.fontSpec)) {
-                if (auto* surface = window_.textSurface()) {
-                    surface->setFont(ev.fontSpec);
-                }
-                rebuildOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        case ui::note::NoteChromeEventKind::ResetFontToGlobal:
-            if (services_.noteManager->updateCustomFont(noteId_, std::nullopt)) {
-                if (auto* surface = window_.textSurface()) {
-                    surface->setFont(services_.prefs->get().defaultFont);
-                }
-                rebuildOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        case ui::note::NoteChromeEventKind::ToggleChecklist:
-        case ui::note::NoteChromeEventKind::ToggleCodeBlock: {
-            const std::string updated = (ev.kind == ui::note::NoteChromeEventKind::ToggleChecklist)
-                ? ui::note::toggleChecklistLine(note->content)
-                : ui::note::toggleMonospaceBlock(note->content);
-            if (services_.noteManager->updateContent(noteId_, updated)) {
-                if (auto* surface = window_.textSurface()) {
-                    syncingFromCode_ = true;
-                    surface->setTextUtf8(updated);
-                    syncingFromCode_ = false;
-                }
-                rebuildOverlay();
-                scheduleTimersIfNeeded();
-            }
-            break;
-        }
-        case ui::note::NoteChromeEventKind::ToggleDockEdge: {
-            const auto displays = services_.screenBounds->queryDisplayLayout();
-            if (dock_.isDocked()) {
-                const auto expanded = dock_.expandedPhysicalBounds();
-                dock_.undock();
-                (void)services_.noteManager->updateDockState(noteId_, domain::DockEdge::None, false, 0);
-                applyCapsuleModeIfChanged(true);
-                window_.setBoundsPhysical(expanded);
-                showToast("已取消贴边");
-            } else {
-                const auto curBounds = window_.boundsPhysical();
-                if (dock_.dockToEdge(domain::DockEdge::Right, curBounds, displays, services_.prefs->get())) {
-                    (void)services_.noteManager->updateDockState(
-                        noteId_, dock_.edge(), true, dock_.offsetPx());
-                    applyCapsuleModeIfChanged(true);
-                    ensureAnimationLoopIfNeeded();
-                }
-            }
-            scheduleTimersIfNeeded();
-            break;
-        }
-        case ui::note::NoteChromeEventKind::ArchiveNote:
-            if (services_.onArchiveRequested) {
-                services_.onArchiveRequested(noteId_);
-            }
-            break;
-        case ui::note::NoteChromeEventKind::RequestBlur:
-            window_.blurFocus();
-            break;
-    }
 }
 
 void NoteWindowHost::applyCapsuleModeIfChanged(bool force) {

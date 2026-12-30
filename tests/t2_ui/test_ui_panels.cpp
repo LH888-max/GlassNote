@@ -68,7 +68,10 @@ TEST_CASE("ArchivePanelController enforces O(visible) virtualization on 1200 not
     (void)panel.buildDrawList(defaultThemeTokens(false));
     CHECK(panel.lastRenderedRowCount() <= 7u);
 
-    // 2. Real-time UTF-8 search via onChar + Backspace.
+    // 2. Real-time UTF-8 search via onChar + Chinese IME / Ctrl+V onTextInput + Backspace.
+    (void)panel.onTextInput("重要\r\n");
+    CHECK(panel.searchQuery() == "重要 ");
+    panel.setSearchQuery("");
     (void)panel.onChar(0x91CDu); // '重'
     (void)panel.onChar(0x8981u); // '要'
     CHECK(panel.filteredCount() == 1u);
@@ -202,7 +205,7 @@ TEST_CASE("SettingsPanelController passes layout audit across all tabs and propa
     CHECK_FALSE(panel.isDragging());
     CHECK(ev.persistImmediately);
 
-    // 4. Switch to General tab and toggle launchAtStartup.
+    // 4. Switch to General tab, toggle launchAtStartup, and test interactive hotkey rebinding!
     panel.setActiveTab(SettingsTab::General);
     const gn::ui::kit::PointF startupTogglePt{452.0f, 116.0f};
     (void)panel.onPointerDown(startupTogglePt);
@@ -212,7 +215,25 @@ TEST_CASE("SettingsPanelController passes layout audit across all tabs and propa
     REQUIRE(bus.apply(*ev.updatedSettings, err));
     CHECK(hasAnyChange(receivedMask, SettingsChangeMask::Behavior));
 
-    // 5. Esc closes Settings panel cleanly.
+    // Click "新建便签" hotkey pill -> enters recording mode -> Esc cancels without closing Settings.
+    const gn::ui::kit::PointF hkNewPt{340.0f, 322.0f};
+    (void)panel.onPointerDown(hkNewPt);
+    (void)panel.onPointerUp(hkNewPt);
+    CHECK(panel.isRecordingHotkey());
+    ev = panel.onKeyDown(0x1Bu);
+    CHECK_FALSE(ev.closeRequested);
+    CHECK_FALSE(panel.isRecordingHotkey());
+
+    // Re-enter recording -> press Ctrl+Shift+K -> emits updatedSettings with "Ctrl+Shift+K".
+    (void)panel.onPointerDown(hkNewPt);
+    (void)panel.onPointerUp(hkNewPt);
+    REQUIRE(panel.isRecordingHotkey());
+    ev = panel.onKeyDown('K', true, true, false);
+    CHECK_FALSE(panel.isRecordingHotkey());
+    REQUIRE(ev.updatedSettings.has_value());
+    CHECK(ev.updatedSettings->hotkeyNewNote == "Ctrl+Shift+K");
+
+    // 5. Esc closes Settings panel cleanly when not recording.
     ev = panel.onKeyDown(0x1Bu);
     CHECK(ev.closeRequested);
 }

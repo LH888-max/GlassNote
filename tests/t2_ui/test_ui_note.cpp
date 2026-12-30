@@ -220,14 +220,46 @@ TEST_CASE("NoteChromeController handles slider drag outside bounds, hover dirty 
     };
 
     // Hovering into then out of a button reports visualDirty=true on both transitions (P1-3).
+    const RectF pillRect = findBox("note_toolbar_pill");
     const RectF pinRect = findBox("btn_pin");
+    REQUIRE(pillRect.isValid());
     REQUIRE(pinRect.isValid());
+    // Toolbar button must have >= 3 dip vertical breathing room inside parent pill container.
+    CHECK((pillRect.height - pinRect.height) * 0.5f >= 3.0f);
     bool dirty = false;
     (void)chrome.onPointerMove(pinRect.center(), note, settings, &dirty);
     CHECK(dirty);
+    // Hovering a toolbar button emits a visible Liquid Glass tooltip with Chinese hint text.
+    {
+        UiDrawList tipList;
+        chrome.buildDrawList({300.0f, 280.0f}, tokens, note, settings, tipList);
+        bool sawTooltip = false;
+        for (const auto& cmd : tipList.commands) {
+            if (cmd.op == UiDrawOp::Text && cmd.text.find("置顶") != std::string::npos) {
+                sawTooltip = true;
+            }
+        }
+        CHECK(sawTooltip);
+    }
     dirty = false;
     (void)chrome.onPointerMove({10.0f, 200.0f}, note, settings, &dirty);
     CHECK(dirty);
+
+    // Liquid Glass editor context menu: open -> click Copy -> Esc dismiss.
+    chrome.openContextMenu({100.0f, 120.0f}, true, false, note, settings);
+    CHECK(chrome.isContextMenuOpen());
+    {
+        UiDrawList ctxList;
+        chrome.buildDrawList({300.0f, 280.0f}, tokens, note, settings, ctxList);
+        bool sawPaste = false;
+        for (const auto& cmd : ctxList.commands) {
+            if (cmd.op == UiDrawOp::Text && cmd.text == "粘贴") sawPaste = true;
+        }
+        CHECK(sawPaste);
+    }
+    const auto ctxEsc = chrome.handleEscapeKey(note, settings);
+    CHECK(ctxEsc.kind == NoteChromeEventKind::None);
+    CHECK_FALSE(chrome.isContextMenuOpen());
 
     // Clicking Pin / Plus / Checklist / CodeBlock / Dock / Archive dispatches exact events.
     CHECK(chrome.onPointerDown(pinRect.center(), note, settings).kind == NoteChromeEventKind::TogglePin);

@@ -466,8 +466,9 @@ HRESULT RichEditTextHost::TxGetPropertyBits(DWORD dwMask, DWORD* pdwBits) {
     if (pdwBits == nullptr) {
         return E_POINTER;
     }
-    // Deliberately omit TXTBIT_RICHTEXT: enforces strict plain-text clipboard paste while keeping uniform CHARFORMAT2W.
-    const DWORD supported = TXTBIT_MULTILINE | TXTBIT_WORDWRAP
+    // Enable TXTBIT_RICHTEXT for per-paragraph checklist indents & completed strikethrough;
+    // WM_PASTE/Ctrl+V are intercepted to guarantee strict plain-text clipboard paste.
+    const DWORD supported = TXTBIT_RICHTEXT | TXTBIT_MULTILINE | TXTBIT_WORDWRAP
         | TXTBIT_ALLOWBEEP | TXTBIT_D2DDWRITE | TXTBIT_D2DSUBPIXELLINES | TXTBIT_SAVESELECTION;
     *pdwBits = supported & dwMask;
     return S_OK;
@@ -475,7 +476,7 @@ HRESULT RichEditTextHost::TxGetPropertyBits(DWORD dwMask, DWORD* pdwBits) {
 
 HRESULT RichEditTextHost::TxNotify(DWORD iNotify, void*) {
     if (iNotify == EN_CHANGE && !suppressChangeNotify && onTextChanged && textServices) {
-        const std::string text = readCurrentTextUtf8();
+        const std::string text = serializeMarkdownUtf8();
         onTextChanged(text);
     }
     return S_OK;

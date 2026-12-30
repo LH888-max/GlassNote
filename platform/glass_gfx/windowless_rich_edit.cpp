@@ -35,6 +35,8 @@ struct WindowlessRichEdit::Impl {
     RgbaF cachedBrushColor{-1.0f, -1.0f, -1.0f, -1.0f};
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> cachedCaretBrush;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> cachedScrollBrush;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> cachedCheckBrush;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> checkStrokeStyle;
 };
 
 WindowlessRichEdit::WindowlessRichEdit() : impl_(std::make_unique<Impl>()) {}
@@ -73,7 +75,7 @@ bool WindowlessRichEdit::initialize(HWND hostHwnd, std::string& error) {
     LRESULT unused = 0;
     h.textServices->TxSendMessage(EM_SETEVENTMASK, 0, ENM_CHANGE, &unused);
     h.textServices->TxSendMessage(EM_SETEDITSTYLE, SES_USECTF, SES_USECTF, &unused);
-    h.textServices->TxSendMessage(EM_SETTEXTMODE, TM_PLAINTEXT | TM_MULTILEVELUNDO, 0, &unused);
+    h.textServices->TxSendMessage(EM_SETTEXTMODE, TM_RICHTEXT | TM_MULTILEVELUNDO, 0, &unused);
     h.textServices->TxSendMessage(EM_SETUNDOLIMIT, 100, 0, &unused);
 
     h.textServices->OnTxInPlaceActivate(&h.clientRectPx);
@@ -117,6 +119,8 @@ void WindowlessRichEdit::invalidateDeviceResources() noexcept {
     if (impl_) {
         impl_->cachedCaretBrush.Reset();
         impl_->cachedScrollBrush.Reset();
+        impl_->cachedCheckBrush.Reset();
+        impl_->checkStrokeStyle.Reset();
         impl_->cachedBrushCtx = nullptr;
         impl_->cachedBrushColor = {-1.0f, -1.0f, -1.0f, -1.0f};
     }
@@ -130,22 +134,12 @@ void WindowlessRichEdit::setTextUtf8(std::string_view utf8) {
     if (!isInitialized()) {
         return;
     }
-    auto& h = impl_->host;
-    h.lineEndingStyle = detectLineEndingStyle(utf8);
-    const std::wstring wide = detail::utf8ToWide(utf8);
-    h.suppressChangeNotify = true;
-    SETTEXTEX st{};
-    st.flags = ST_DEFAULT | ST_NEWCHARS;
-    st.codepage = 1200;
-    LRESULT unused = 0;
-    h.textServices->TxSendMessage(
-        EM_SETTEXTEX, reinterpret_cast<WPARAM>(&st), reinterpret_cast<LPARAM>(wide.c_str()), &unused);
-    h.suppressChangeNotify = false;
-    h.triggerInvalidate();
+    impl_->host.lineEndingStyle = detectLineEndingStyle(utf8);
+    impl_->host.loadMarkdownUtf8(utf8);
 }
 
 std::string WindowlessRichEdit::getTextUtf8() const {
-    return isInitialized() ? impl_->host.readCurrentTextUtf8() : std::string{};
+    return isInitialized() ? impl_->host.serializeMarkdownUtf8() : std::string{};
 }
 
 void WindowlessRichEdit::setFont(const domain::FontSpec& font) {
@@ -170,9 +164,16 @@ void WindowlessRichEdit::setFont(const domain::FontSpec& font) {
 
     if (isInitialized()) {
         h.textServices->OnTxPropertyBitsChange(TXTBIT_CHARFORMATCHANGE, TXTBIT_CHARFORMATCHANGE);
+        CHARFORMAT2W cf{};
+        cf.cbSize = sizeof(cf);
+        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_WEIGHT | CFM_CHARSET;
+        cf.yHeight = h.charFormat.yHeight;
+        cf.wWeight = h.charFormat.wWeight;
+        cf.bCharSet = h.charFormat.bCharSet;
+        ::wcsncpy_s(cf.szFaceName, LF_FACESIZE, h.charFormat.szFaceName, _TRUNCATE);
         LRESULT unused = 0;
         h.textServices->TxSendMessage(
-            EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&h.charFormat), &unused);
+            EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&cf), &unused);
         h.triggerInvalidate();
     }
 }
@@ -193,9 +194,23 @@ void WindowlessRichEdit::setTextColor(RgbaF color) {
     h.charFormat.crTextColor = h.textColorRef;
     if (isInitialized()) {
         h.textServices->OnTxPropertyBitsChange(TXTBIT_CHARFORMATCHANGE, TXTBIT_CHARFORMATCHANGE);
-        LRESULT unused = 0;
-        h.textServices->TxSendMessage(
-            EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&h.charFormat), &unused);
+        h.refreshChecklistColors();
+        h.triggerInvalidate();
+    }
+}
+
+void WindowlessRichEdit::setMutedTextColor(RgbaF color) {
+    if (!impl_) {
+        return;
+    }
+    auto& h = impl_->host;
+    const COLORREF nextRef = detail::rgbaToColorRef(color);
+    if (nextRef == h.mutedTextColorRef) {
+        return;
+    }
+    h.mutedTextColorRef = nextRef;
+    if (isInitialized()) {
+        h.refreshChecklistColors();
         h.triggerInvalidate();
     }
 }
@@ -274,8 +289,7 @@ void WindowlessRichEdit::copy() {
 
 void WindowlessRichEdit::paste() {
     if (isInitialized()) {
-        LRESULT unused = 0;
-        impl_->host.textServices->TxSendMessage(WM_PASTE, 0, 0, &unused);
+        impl_->host.pastePlainTextOnly();
     }
 }
 
@@ -284,6 +298,26 @@ void WindowlessRichEdit::selectAll() {
         LRESULT unused = 0;
         impl_->host.textServices->TxSendMessage(EM_SETSEL, 0, -1, &unused);
     }
+}
+
+void WindowlessRichEdit::toggleChecklistOnSelection() {
+    if (isInitialized()) {
+        impl_->host.toggleChecklistOnSelection();
+    }
+}
+
+void WindowlessRichEdit::toggleMonospaceOnSelection() {
+    if (isInitialized()) {
+        impl_->host.toggleMonospaceOnSelection();
+    }
+}
+
+bool WindowlessRichEdit::isSelectionInChecklist() const {
+    return isInitialized() && impl_->host.isSelectionInChecklist();
+}
+
+bool WindowlessRichEdit::isSelectionInMonospace() const {
+    return isInitialized() && impl_->host.isSelectionInMonospace();
 }
 
 bool WindowlessRichEdit::isImeComposing() const noexcept {
@@ -323,7 +357,25 @@ bool WindowlessRichEdit::handleWindowMessage(
         h.imeComposing = false;
     }
 
+    if (msg == WM_PASTE) {
+        h.pastePlainTextOnly();
+        outResult = 0;
+        return true;
+    }
+    if (msg == WM_KEYDOWN && wparam == 'V' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+        h.pastePlainTextOnly();
+        outResult = 0;
+        return true;
+    }
+    if (h.handleChecklistMouseMessage(msg, wparam, lparam, outResult)) {
+        return true;
+    }
+    if (h.handleChecklistKeyBefore(msg, wparam, lparam, outResult)) {
+        return true;
+    }
+
     const HRESULT hr = h.textServices->TxSendMessage(msg, wparam, lparam, &outResult);
+    h.handleChecklistKeyAfter(msg, wparam, lparam);
     return hr == S_OK;
 }
 
@@ -384,6 +436,9 @@ bool WindowlessRichEdit::drawD2D(
     d2dContext->PushAxisAlignedClip(clipRect, D2D1_ANTIALIAS_MODE_ALIASED);
 
     const HRESULT hr = h.textServices->TxDrawD2D(d2dContext, &bounds, &update, TXTVIEW_ACTIVE);
+    h.drawChecklistBoxesD2D(
+        d2dContext, caretAccentColor, pxToRenderDip,
+        impl_->cachedCheckBrush, impl_->checkStrokeStyle, impl_->cachedBrushCtx);
 
     if (h.focused && h.caretShown && h.caretBlinkOn) {
         const bool colorChanged = std::fabs(impl_->cachedBrushColor.r - caretAccentColor.r) > 1e-3f
@@ -496,6 +551,20 @@ int32_t WindowlessRichEdit::verticalScrollPos() const noexcept {
         return static_cast<int32_t>(sPos);
     }
     return 0;
+}
+
+size_t WindowlessRichEdit::checklistHitCount() const noexcept {
+    return impl_ ? impl_->host.checklistHits.size() : 0u;
+}
+
+bool WindowlessRichEdit::checklistHitCenterPx(size_t index, int32_t& outX, int32_t& outY) const noexcept {
+    if (!impl_ || index >= impl_->host.checklistHits.size()) {
+        return false;
+    }
+    const auto& hit = impl_->host.checklistHits[index];
+    outX = static_cast<int32_t>(std::lround(hit.centerXPx));
+    outY = static_cast<int32_t>(std::lround(hit.centerYPx));
+    return true;
 }
 
 uint32_t WindowlessRichEdit::activeTimerCount() const noexcept {

@@ -153,9 +153,9 @@ int main(int argc, char** argv) {
         (void)noteManager.createNote(
             "GlassNote",
             "欢迎使用 GlassNote 液态玻璃便签\r\n"
-            "• 悬停 120ms 浮现顶部控制胶囊（配色/透明/字体/清单/贴边/归档）\r\n"
-            "• 拖近屏边缘 ≤16px 自动弹簧收起为 7px 色光胶囊\r\n"
-            "• 全局快捷键 Alt+N 新建 · Alt+S 显隐 · 右键托盘开归档箱与设置",
+            "- [ ] 点击左侧圆圈即可勾选完成事项（支持回车续行 / 退格退出）\r\n"
+            "- [ ] 悬停顶部浮现玻璃控制栏（带中文功能提示与快捷键）\r\n"
+            "- [ ] 拖近屏边缘自动贴边收起，Alt+N 新建 · Alt+S 显隐",
             &displays);
     }
 

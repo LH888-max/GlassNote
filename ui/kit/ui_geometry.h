@@ -80,6 +80,8 @@ struct LayoutAuditBox {
     std::string text;
     float fontSizeDip = 12.0f;
     float horizontalPaddingDip = 4.0f;
+    std::string tooltip;
+    bool requireTooltip = false;
 };
 
 enum class LayoutAuditIssueKind : uint8_t {
@@ -87,6 +89,7 @@ enum class LayoutAuditIssueKind : uint8_t {
     OutOfBounds = 1,
     SiblingOverlap = 2,
     TextTruncated = 3,
+    MissingTooltip = 4,
 };
 
 struct LayoutAuditIssue {

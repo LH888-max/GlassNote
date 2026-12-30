@@ -200,6 +200,8 @@ if(WIN32)
         platform/glass_gfx/text_surface.h
         platform/glass_gfx/rich_edit_host_internal.h
         platform/glass_gfx/rich_edit_host.cpp
+        platform/glass_gfx/rich_edit_checklist.cpp
+        platform/glass_gfx/rich_edit_checklist_ui.cpp
         platform/glass_gfx/windowless_rich_edit_internal.h
         platform/glass_gfx/windowless_rich_edit.cpp
         platform/glass_gfx/glass_window.h
@@ -215,7 +217,7 @@ if(WIN32)
     )
     target_link_libraries(gn_glass_gfx
         PUBLIC gn_domain gn_platform
-        PRIVATE gn_compile_options d3d11 dxgi d2d1 dwrite dcomp dxguid imm32 ole32 runtimeobject user32 gdi32 uuid
+        PRIVATE gn_compile_options d3d11 dxgi d2d1 dwrite dcomp dwmapi dxguid imm32 ole32 runtimeobject user32 gdi32 uuid
     )
 endif()
 
@@ -273,8 +275,10 @@ add_library(gn_ui_panels STATIC
     ui/panels/panels_module.cpp
     ui/panels/archive_panel_controller.h
     ui/panels/archive_panel_controller.cpp
+    ui/panels/archive_panel_draw.cpp
     ui/panels/settings_panel_controller.h
     ui/panels/settings_panel_controller.cpp
+    ui/panels/settings_panel_draw.cpp
 )
 target_include_directories(gn_ui_panels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/ui")
 target_link_libraries(gn_ui_panels PUBLIC gn_ui_kit PRIVATE gn_compile_options)
@@ -291,6 +295,7 @@ add_executable(GlassNote WIN32
     ui/shell/glass_style_adapter.cpp
     ui/shell/note_window_host.h
     ui/shell/note_window_host.cpp
+    ui/shell/note_window_host_actions.cpp
     ui/shell/panel_window_hosts.h
     ui/shell/panel_window_hosts.cpp
     ui/shell/main.cpp

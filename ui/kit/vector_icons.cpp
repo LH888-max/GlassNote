@@ -68,10 +68,10 @@ void drawVectorIcon(
         }
 
         case IconId::Palette:
-            list.addCircle(m.pt(8.0f, 8.0f), m.len(5.5f), noFill, color, sw);
-            list.addCircle(m.pt(6.0f, 6.2f), m.len(1.0f), color);
-            list.addCircle(m.pt(10.0f, 6.2f), m.len(1.0f), color);
-            list.addCircle(m.pt(6.2f, 10.0f), m.len(1.0f), color);
+            // Crisp overlapping 3-droplet color-swatch icon (distinct from bowling-ball/smiley shapes).
+            list.addCircle(m.pt(8.0f, 5.2f), m.len(2.6f), noFill, color, sw);
+            list.addCircle(m.pt(5.2f, 10.2f), m.len(2.6f), noFill, color, sw);
+            list.addCircle(m.pt(10.8f, 10.2f), m.len(2.6f), color);
             break;
 
         case IconId::Font:

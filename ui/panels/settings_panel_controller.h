@@ -49,6 +49,7 @@ public:
     [[nodiscard]] SettingsTab activeTab() const noexcept { return activeTab_; }
     [[nodiscard]] const domain::AppSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] bool isDragging() const noexcept { return activeSlider_ != ActiveSlider::None; }
+    [[nodiscard]] bool isRecordingHotkey() const noexcept { return recordingHotkey_ != HotkeyEditTarget::None; }
 
     [[nodiscard]] bool hitTestInteractive(kit::PointF ptDip) const noexcept;
     SettingsPanelEvent onPointerMove(kit::PointF ptDip);
@@ -56,7 +57,7 @@ public:
     SettingsPanelEvent onPointerDown(kit::PointF ptDip);
     SettingsPanelEvent onPointerUp(kit::PointF ptDip);
     SettingsPanelEvent onPointerCancel();
-    SettingsPanelEvent onKeyDown(uint32_t vkCode);
+    SettingsPanelEvent onKeyDown(uint32_t vkCode, bool ctrlDown = false, bool shiftDown = false, bool altDown = false);
 
     [[nodiscard]] kit::UiDrawList buildDrawList(
         const kit::ThemeTokens& tokens,
@@ -71,6 +72,12 @@ private:
         DockHoverDelay,
         DockCollapseDelay,
         ToolbarRevealDelay,
+    };
+
+    enum class HotkeyEditTarget : uint8_t {
+        None = 0,
+        NewNote = 1,
+        ToggleShow = 2,
     };
 
     struct Layout {
@@ -97,6 +104,8 @@ private:
         kit::RectF reduceMotionToggle{};
         kit::RectF reduceTransToggle{};
         kit::RectF hotkeyCard{};
+        kit::RectF hotkeyNewNoteBtn{};
+        kit::RectF hotkeyToggleShowBtn{};
     };
 
     [[nodiscard]] Layout computeLayout() const noexcept;
@@ -114,6 +123,7 @@ private:
     std::optional<size_t> hoveredThemeIdx_;
     std::optional<size_t> hoveredFontIdx_;
     ActiveSlider activeSlider_ = ActiveSlider::None;
+    HotkeyEditTarget recordingHotkey_ = HotkeyEditTarget::None;
 };
 
 } // namespace gn::ui::panels

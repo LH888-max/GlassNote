@@ -34,6 +34,18 @@ constexpr std::array<domain::NoteTint, 6> kAllTints = {
     return std::string(buf);
 }
 
+[[nodiscard]] const char* tintDisplayName(domain::NoteTint tint) noexcept {
+    switch (tint) {
+        case domain::NoteTint::Frost: return "磨砂白";
+        case domain::NoteTint::Sunbeam: return "暖阳黄";
+        case domain::NoteTint::Mist: return "雾霭蓝";
+        case domain::NoteTint::Sage: return "青苔绿";
+        case domain::NoteTint::Blush: return "柔樱粉";
+        case domain::NoteTint::Lavender: return "暮光紫";
+    }
+    return "磨砂白";
+}
+
 [[nodiscard]] const char* toolbarButtonAuditName(int idx) noexcept {
     switch (idx) {
         case 0: return "btn_plus";
@@ -67,21 +79,21 @@ void NoteChromeController::recomputeLayout(kit::SizeF viewportDip) {
         ToolbarItemId::Dock,
         ToolbarItemId::Archive,
     };
-    const float btnW = 19.0f;
-    const float btnH = 20.0f;
-    const float gap = 2.0f;
-    const float padX = 4.0f;
+    const float btnW = 24.0f;
+    const float btnH = 22.0f;
+    const float gap = 3.0f;
+    const float padX = 6.0f;
     const float pillW = std::min(
         viewportDip.width - 12.0f,
         static_cast<float>(kItems.size()) * btnW
             + static_cast<float>(kItems.size() - 1u) * gap + padX * 2.0f);
-    const float pillH = 24.0f;
+    const float pillH = 30.0f;
     const float pillX = std::max(6.0f, (viewportDip.width - pillW) * 0.5f);
-    const float pillY = 4.0f;
+    const float pillY = 5.0f;
     layout_.pillBar = {pillX, pillY, pillW, pillH};
 
     const float actualBtnW = std::max(
-        14.0f,
+        16.0f,
         (pillW - padX * 2.0f - static_cast<float>(kItems.size() - 1u) * gap)
             / static_cast<float>(kItems.size()));
     float cx = pillX + padX;
@@ -94,7 +106,7 @@ void NoteChromeController::recomputeLayout(kit::SizeF viewportDip) {
         const float popW = std::clamp(viewportDip.width - 16.0f, 160.0f, 224.0f);
         const float popH = 120.0f;
         const float popX = std::max(8.0f, (viewportDip.width - popW) * 0.5f);
-        const float popY = std::min(32.0f, std::max(4.0f, viewportDip.height - popH - 6.0f));
+        const float popY = std::min(39.0f, std::max(4.0f, viewportDip.height - popH - 6.0f));
         layout_.popoverRect = {popX, popY, popW, popH};
 
         const float innerX = popX + 10.0f;
@@ -116,7 +128,7 @@ void NoteChromeController::recomputeLayout(kit::SizeF viewportDip) {
         const float popW = std::clamp(viewportDip.width - 16.0f, 160.0f, 224.0f);
         const float popH = 104.0f;
         const float popX = std::max(8.0f, (viewportDip.width - popW) * 0.5f);
-        const float popY = std::min(32.0f, std::max(4.0f, viewportDip.height - popH - 6.0f));
+        const float popY = std::min(39.0f, std::max(4.0f, viewportDip.height - popH - 6.0f));
         layout_.popoverRect = {popX, popY, popW, popH};
 
         const float innerX = popX + 10.0f;
@@ -125,6 +137,36 @@ void NoteChromeController::recomputeLayout(kit::SizeF viewportDip) {
         layout_.fontSizeMinusRect = {innerX + innerW - 52.0f, popY + 44.0f, 24.0f, 22.0f};
         layout_.fontSizePlusRect = {innerX + innerW - 24.0f, popY + 44.0f, 24.0f, 22.0f};
         layout_.fontSizeSliderRect = {innerX, popY + 72.0f, innerW, 22.0f};
+    }
+
+    if (contextMenuOpen_) {
+        struct Def { NoteChromeEventKind act; const char* lbl; const char* sc; bool en; bool dest; };
+        const std::array<Def, 8> defs = {{
+            {NoteChromeEventKind::ContextUndo, "撤销", "Ctrl+Z", ctxCanUndo_, false},
+            {NoteChromeEventKind::ContextRedo, "重做", "Ctrl+Y", ctxCanRedo_, false},
+            {NoteChromeEventKind::ContextCut, "剪切", "Ctrl+X", true, false},
+            {NoteChromeEventKind::ContextCopy, "复制", "Ctrl+C", true, false},
+            {NoteChromeEventKind::ContextPaste, "粘贴", "Ctrl+V", true, false},
+            {NoteChromeEventKind::ContextSelectAll, "全选", "Ctrl+A", true, false},
+            {NoteChromeEventKind::ToggleChecklist, "切换待办项", "Ctrl+Shift+L", true, false},
+            {NoteChromeEventKind::ArchiveNote, "移入归档箱", "", true, true},
+        }};
+        const float menuW = std::min(176.0f, std::max(120.0f, viewportDip.width - 16.0f));
+        const float itemH = 24.0f;
+        const float menuH = static_cast<float>(defs.size()) * itemH + 10.0f;
+        const float mx = std::clamp(contextMenuAnchorDip_.x, 6.0f, std::max(6.0f, viewportDip.width - menuW - 6.0f));
+        const float my = std::clamp(contextMenuAnchorDip_.y, 6.0f, std::max(6.0f, viewportDip.height - menuH - 6.0f));
+        layout_.contextMenuRect = {mx, my, menuW, menuH};
+        for (size_t i = 0; i < defs.size(); ++i) {
+            layout_.contextMenuItems.push_back({
+                defs[i].act,
+                defs[i].lbl,
+                defs[i].sc,
+                defs[i].en,
+                defs[i].dest,
+                {mx + 5.0f, my + 5.0f + static_cast<float>(i) * itemH, menuW - 10.0f, itemH},
+            });
+        }
     }
 }
 
@@ -137,6 +179,9 @@ void NoteChromeController::buildDrawList(
     kit::LayoutAuditList* outAudit) {
     outList.clear();
     recomputeLayout(viewportDip);
+
+    kit::RectF tooltipAnchor{};
+    std::string tooltipText;
 
     const float barAlpha = toolbarSpring_.value();
     if (barAlpha > 0.01f && layout_.pillBar.isValid()) {
@@ -155,39 +200,59 @@ void NoteChromeController::buildDrawList(
             btn.siblingGroup = 1u;
 
             switch (slot.id) {
-                case ToolbarItemId::Plus:      btn.icon = kit::IconId::Plus; break;
+                case ToolbarItemId::Plus:
+                    btn.icon = kit::IconId::Plus;
+                    btn.tooltip = "新建便签 (Ctrl+N)";
+                    break;
                 case ToolbarItemId::Pin:
                     btn.icon = note.alwaysOnTop ? kit::IconId::PinFilled : kit::IconId::Pin;
                     btn.active = note.alwaysOnTop;
+                    btn.tooltip = note.alwaysOnTop ? "取消置顶 (双击顶栏)" : "置顶便签 (双击顶栏)";
                     break;
                 case ToolbarItemId::Palette:
                     btn.icon = kit::IconId::Palette;
                     btn.active = (popover_ == NotePopoverKind::Appearance);
+                    btn.tooltip = "外观配色与透明度";
                     break;
                 case ToolbarItemId::Font:
                     btn.icon = kit::IconId::Font;
-                    btn.active = (popover_ == NotePopoverKind::Font) || note.customFont.has_value();
+                    btn.active = (popover_ == NotePopoverKind::Font);
+                    btn.tooltip = note.customFont.has_value() ? "独立字体与字号（已自定义）" : "独立字体与字号";
                     break;
                 case ToolbarItemId::Checklist:
                     btn.icon = kit::IconId::Checklist;
                     btn.active = checkActive;
+                    btn.tooltip = "切换待办清单 (Ctrl+Shift+L)";
                     break;
                 case ToolbarItemId::CodeBlock:
                     btn.icon = kit::IconId::CodeBlock;
                     btn.active = codeActive;
+                    btn.tooltip = "切换等宽代码字体";
                     break;
                 case ToolbarItemId::Dock:
                     btn.icon = (note.dockEdge != domain::DockEdge::None)
                         ? kit::IconId::Undock
                         : kit::IconId::DockEdge;
                     btn.active = (note.dockEdge != domain::DockEdge::None);
+                    btn.tooltip = (note.dockEdge != domain::DockEdge::None) ? "取消贴边" : "贴边收起为胶囊";
                     break;
                 case ToolbarItemId::Archive:
                     btn.icon = kit::IconId::Archive;
                     btn.destructive = true;
+                    btn.tooltip = "移入归档箱";
                     break;
             }
             kit::drawGlassButton(outList, btn, tokens, outAudit);
+            if (slot.id == ToolbarItemId::Font && note.customFont.has_value() && popover_ != NotePopoverKind::Font) {
+                outList.addCircle(
+                    {slot.rect.center().x, slot.rect.bottom() - 2.0f},
+                    1.6f,
+                    kit::scaleAlpha(tokens.accent, barAlpha));
+            }
+            if (btn.hovered && popover_ == NotePopoverKind::None && !contextMenuOpen_) {
+                tooltipAnchor = slot.rect;
+                tooltipText = btn.tooltip;
+            }
         }
     }
 
@@ -207,7 +272,12 @@ void NoteChromeController::buildDrawList(
             sw.active = (note.tint == tint);
             sw.hovered = rect.contains(lastPointerDip_);
             sw.siblingGroup = 2u;
+            sw.tooltip = tintDisplayName(tint);
             kit::drawGlassButton(outList, sw, tokens, outAudit);
+            if (sw.hovered) {
+                tooltipAnchor = rect;
+                tooltipText = sw.tooltip;
+            }
         }
 
         const float innerX = layout_.popoverRect.x + 10.0f;
@@ -290,18 +360,22 @@ void NoteChromeController::buildDrawList(
             outAudit->push_back({"lbl_font_size", kit::LayoutAuditKind::Label, 7u, lblSize, sizeText, 11.5f, 1.0f});
         }
 
+        const bool hoverMinus = layout_.fontSizeMinusRect.contains(lastPointerDip_);
+        const bool hoverPlus = layout_.fontSizePlusRect.contains(lastPointerDip_);
         kit::drawGlassButton(
             outList,
             {"btn_font_minus", layout_.fontSizeMinusRect, kit::IconId::Minus, {}, std::nullopt,
-             layout_.fontSizeMinusRect.contains(lastPointerDip_), false, false, false, 1.0f, 11.0f, 7u},
+             hoverMinus, false, false, false, 1.0f, 11.0f, 7u, "减小字号"},
             tokens,
             outAudit);
         kit::drawGlassButton(
             outList,
             {"btn_font_plus", layout_.fontSizePlusRect, kit::IconId::Plus, {}, std::nullopt,
-             layout_.fontSizePlusRect.contains(lastPointerDip_), false, false, false, 1.0f, 11.0f, 7u},
+             hoverPlus, false, false, false, 1.0f, 11.0f, 7u, "增大字号"},
             tokens,
             outAudit);
+        if (hoverMinus) { tooltipAnchor = layout_.fontSizeMinusRect; tooltipText = "减小字号"; }
+        else if (hoverPlus) { tooltipAnchor = layout_.fontSizePlusRect; tooltipText = "增大字号"; }
         kit::drawGlassSlider(
             outList,
             {"slider_font_size", layout_.fontSizeSliderRect, domain::limits::kMinFontSizePt, domain::limits::kMaxFontSizePt,
@@ -311,7 +385,35 @@ void NoteChromeController::buildDrawList(
             outAudit);
     }
 
-    if (toast_.isVisible() && popover_ == NotePopoverKind::None) {
+    if (contextMenuOpen_ && layout_.contextMenuRect.isValid()) {
+        outList.addRoundedRect(
+            layout_.contextMenuRect, 12.0f, tokens.popoverSurfaceFill, tokens.popoverBorder, 1.0f);
+        for (size_t i = 0; i < layout_.contextMenuItems.size(); ++i) {
+            const auto& item = layout_.contextMenuItems[i];
+            const bool hovered = hoveredContextIdx_.has_value() && (*hoveredContextIdx_ == i) && item.enabled;
+            if (hovered) {
+                outList.addRoundedRect(item.rect, 7.0f, tokens.buttonHoverFill);
+            }
+            const kit::RgbaColor fg = !item.enabled
+                ? kit::scaleAlpha(tokens.secondaryText, 0.45f)
+                : (item.destructive ? tokens.dangerAccent : tokens.primaryText);
+            outList.addText(
+                {item.rect.x + 10.0f, item.rect.y, item.rect.width - 76.0f, item.rect.height},
+                item.label, fg, 11.5f, kit::TextAlign::Left);
+            if (!item.shortcut.empty()) {
+                outList.addText(
+                    {item.rect.right() - 72.0f, item.rect.y, 64.0f, item.rect.height},
+                    item.shortcut, kit::scaleAlpha(tokens.secondaryText, item.enabled ? 0.9f : 0.4f),
+                    10.0f, kit::TextAlign::Right, false, true);
+            }
+        }
+    }
+
+    if (!tooltipText.empty() && tooltipAnchor.isValid() && !contextMenuOpen_) {
+        kit::drawGlassTooltip(outList, viewportDip, tooltipAnchor, tooltipText, tokens, std::max(barAlpha, 0.95f));
+    }
+
+    if (toast_.isVisible() && popover_ == NotePopoverKind::None && !contextMenuOpen_) {
         kit::drawToastPill(outList, viewportDip, toast_.message(), tokens, 1.0f, outAudit);
     }
 }

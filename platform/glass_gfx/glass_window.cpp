@@ -212,6 +212,7 @@ bool GlassNoteWindow::create(
 
     if (config.enableRichEdit) {
         impl_->richEdit.setTextColor(style.primaryText);
+        impl_->richEdit.setMutedTextColor(style.secondaryText);
         impl_->updateRichEditLayout();
         impl_->richEdit.setTextChangedCallback([this](std::string_view utf8) {
             if (impl_->callbacks.onTextChanged) {
@@ -292,6 +293,7 @@ void GlassNoteWindow::setStyle(const GlassSurfaceStyle& style) {
     impl_->backdrop.updateStyle(style, impl_->dpiScale);
     if (impl_->config.enableRichEdit) {
         impl_->richEdit.setTextColor(style.primaryText);
+        impl_->richEdit.setMutedTextColor(style.secondaryText);
     }
     requestRepaint();
 }

@@ -52,6 +52,7 @@ public:
     ArchivePanelEvent onMouseWheel(float wheelSteps);
     ArchivePanelEvent onKeyDown(uint32_t vkCode, bool ctrlDown);
     ArchivePanelEvent onChar(uint32_t codepoint);
+    ArchivePanelEvent onTextInput(std::string_view utf8);
 
     [[nodiscard]] kit::UiDrawList buildDrawList(
         const kit::ThemeTokens& tokens,

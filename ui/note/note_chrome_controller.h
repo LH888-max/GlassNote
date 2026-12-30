@@ -38,6 +38,12 @@ enum class NoteChromeEventKind : uint8_t {
     ToggleDockEdge = 11,
     ArchiveNote = 12,
     RequestBlur = 13,
+    ContextUndo = 14,
+    ContextRedo = 15,
+    ContextCut = 16,
+    ContextCopy = 17,
+    ContextPaste = 18,
+    ContextSelectAll = 19,
 };
 
 struct NoteChromeEvent {
@@ -86,6 +92,15 @@ public:
         const domain::AppSettings& settings) noexcept;
     void closePopover(
         const domain::NoteModel& note, const domain::AppSettings& settings) noexcept;
+
+    void openContextMenu(
+        kit::PointF anchorDip,
+        bool canUndo,
+        bool canRedo,
+        const domain::NoteModel& note,
+        const domain::AppSettings& settings) noexcept;
+    void closeContextMenu() noexcept;
+    [[nodiscard]] bool isContextMenuOpen() const noexcept { return contextMenuOpen_; }
 
     void showToast(std::string message, uint32_t durationMs = 1800u);
 
@@ -146,6 +161,15 @@ private:
         kit::RectF rect{};
     };
 
+    struct ContextMenuSlot {
+        NoteChromeEventKind action = NoteChromeEventKind::None;
+        std::string label;
+        std::string shortcut;
+        bool enabled = true;
+        bool destructive = false;
+        kit::RectF rect{};
+    };
+
     struct LayoutCache {
         kit::SizeF viewport{};
         kit::RectF pillBar{};
@@ -159,6 +183,8 @@ private:
         kit::RectF fontSizeMinusRect{};
         kit::RectF fontSizePlusRect{};
         kit::RectF fontSizeSliderRect{};
+        kit::RectF contextMenuRect{};
+        std::vector<ContextMenuSlot> contextMenuItems;
     };
 
     void updateOpacityTarget(
@@ -185,6 +211,12 @@ private:
     std::optional<ToolbarItemId> hoveredToolbar_;
     std::optional<ToolbarItemId> pressedToolbar_;
     ActiveDragTarget dragTarget_ = ActiveDragTarget::None;
+
+    bool contextMenuOpen_ = false;
+    bool ctxCanUndo_ = false;
+    bool ctxCanRedo_ = false;
+    kit::PointF contextMenuAnchorDip_{};
+    std::optional<size_t> hoveredContextIdx_;
 
     LayoutCache layout_{};
 };

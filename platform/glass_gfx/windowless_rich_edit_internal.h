@@ -31,6 +31,7 @@ public:
     [[nodiscard]] std::string getTextUtf8() const override;
     void setFont(const domain::FontSpec& font) override;
     void setTextColor(RgbaF color) override;
+    void setMutedTextColor(RgbaF color) override;
     void setLayoutRectDip(
         float xDip, float yDip, float widthDip, float heightDip, float dpiScale) override;
 
@@ -44,6 +45,11 @@ public:
     void paste() override;
     void selectAll() override;
 
+    void toggleChecklistOnSelection() override;
+    void toggleMonospaceOnSelection() override;
+    [[nodiscard]] bool isSelectionInChecklist() const override;
+    [[nodiscard]] bool isSelectionInMonospace() const override;
+
     [[nodiscard]] bool isImeComposing() const noexcept override;
     void setTextChangedCallback(std::function<void(std::string_view utf8)> callback) override;
     void setInvalidateCallback(std::function<void()> callback) override;
@@ -56,6 +62,8 @@ public:
 
     [[nodiscard]] bool hasVerticalOverflow() const noexcept;
     [[nodiscard]] int32_t verticalScrollPos() const noexcept;
+    [[nodiscard]] size_t checklistHitCount() const noexcept;
+    [[nodiscard]] bool checklistHitCenterPx(size_t index, int32_t& outX, int32_t& outY) const noexcept;
 
     // Exposes exact active OS timer count (must be 0 when unfocused/idle!).
     [[nodiscard]] uint32_t activeTimerCount() const noexcept;

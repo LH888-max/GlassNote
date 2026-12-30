@@ -1,7 +1,9 @@
 #include "glass_gfx/glass_window_internal.h"
 
+#include "glass_gfx/rich_edit_host_internal.h"
 #include "win32/screen_bounds.h"
 
+#include <imm.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -302,11 +304,76 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
             }
             break;
         }
+        case WM_RBUTTONUP: {
+            const float dipX = static_cast<float>(GET_X_LPARAM(lparam)) / dpiScale;
+            const float dipY = static_cast<float>(GET_Y_LPARAM(lparam)) / dpiScale;
+            if (callbacks.onContextMenuRequested && callbacks.onContextMenuRequested(dipX, dipY)) {
+                return 0;
+            }
+            break;
+        }
+        case WM_SYSKEYDOWN:
         case WM_KEYDOWN: {
             const bool ctrl = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
             const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
-            if (callbacks.onKeyDown && callbacks.onKeyDown(static_cast<uint32_t>(wparam), ctrl, shift)) {
+            const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
+            if (msg == WM_SYSKEYDOWN && alt && wparam == VK_F4) {
+                break; // Preserve standard Alt+F4 window close.
+            }
+            if (!editorVisible && ctrl && !shift && !alt && wparam == 'V' && callbacks.onTextInput) {
+                if (::OpenClipboard(hwnd)) {
+                    if (HANDLE hData = ::GetClipboardData(CF_UNICODETEXT)) {
+                        if (const auto* wText = static_cast<const wchar_t*>(::GlobalLock(hData))) {
+                            const std::string utf8 = detail::wideToUtf8(wText);
+                            ::GlobalUnlock(hData);
+                            ::CloseClipboard();
+                            if (!utf8.empty() && callbacks.onTextInput(utf8)) {
+                                return 0;
+                            }
+                        } else {
+                            ::CloseClipboard();
+                        }
+                    } else {
+                        ::CloseClipboard();
+                    }
+                }
+            }
+            if (callbacks.onKeyDown && callbacks.onKeyDown(static_cast<uint32_t>(wparam), ctrl, shift, alt)) {
                 return 0;
+            }
+            break;
+        }
+        case WM_IME_STARTCOMPOSITION: {
+            if (!editorVisible && callbacks.onTextInput) {
+                if (HIMC himc = ::ImmGetContext(hwnd)) {
+                    COMPOSITIONFORM cf{};
+                    cf.dwStyle = CFS_POINT;
+                    cf.ptCurrentPos = {dipPx(24.0f), dipPx(62.0f)};
+                    ::ImmSetCompositionWindow(himc, &cf);
+                    ::ImmReleaseContext(hwnd, himc);
+                }
+            }
+            break;
+        }
+        case WM_IME_COMPOSITION: {
+            if (!editorVisible && callbacks.onTextInput && (lparam & GCS_RESULTSTR) != 0) {
+                if (HIMC himc = ::ImmGetContext(hwnd)) {
+                    const LONG bytes = ::ImmGetCompositionStringW(himc, GCS_RESULTSTR, nullptr, 0);
+                    if (bytes > 0) {
+                        std::wstring buf(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
+                        if (::ImmGetCompositionStringW(himc, GCS_RESULTSTR, buf.data(), static_cast<DWORD>(bytes)) > 0) {
+                            const std::string utf8 = detail::wideToUtf8(buf);
+                            ::ImmReleaseContext(hwnd, himc);
+                            if (!utf8.empty() && callbacks.onTextInput(utf8)) {
+                                return 0;
+                            }
+                        } else {
+                            ::ImmReleaseContext(hwnd, himc);
+                        }
+                    } else {
+                        ::ImmReleaseContext(hwnd, himc);
+                    }
+                }
             }
             break;
         }

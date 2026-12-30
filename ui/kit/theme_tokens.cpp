@@ -31,12 +31,12 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
     tokens.dark = dark;
     if (dark) {
         tokens.backdropBlurDip = 26.0f;
-        tokens.backdropSaturation = 1.25f;
-        // Adaptive safety veil guarantees WCAG >= 4.5:1 across all 6 tints over #FFFFFF at default 0.94 opacity.
-        tokens.safetyVeil = rgba8(18, 20, 26, 0.38f);
-        tokens.fresnelTopLeft = rgba8(255, 255, 255, 0.42f);
-        tokens.fresnelBottomRight = rgba8(255, 255, 255, 0.06f);
-        tokens.outerHairline = rgba8(0, 0, 0, 0.42f);
+        tokens.backdropSaturation = 1.28f;
+        // Tuned safety veil: preserves genuine frosted translucency while guaranteeing WCAG >= 4.5:1 over #FFFFFF.
+        tokens.safetyVeil = rgba8(14, 17, 24, 0.34f);
+        tokens.fresnelTopLeft = rgba8(255, 255, 255, 0.48f);
+        tokens.fresnelBottomRight = rgba8(255, 255, 255, 0.08f);
+        tokens.outerHairline = rgba8(0, 0, 0, 0.34f);
         tokens.cursorSheen = rgba8(255, 255, 255, 0.12f);
         tokens.dragHandlePill = rgba8(255, 255, 255, 0.24f);
         tokens.popoverPillFill = rgba8(255, 255, 255, 0.12f);
@@ -100,17 +100,17 @@ TintPalette tintPalette(domain::NoteTint tint, bool dark) noexcept {
     if (dark) {
         switch (tint) {
             case domain::NoteTint::Frost:
-                return {rgba8(34, 38, 46, 0.58f), rgba8(34, 38, 46, 0.97f), rgba8(226, 232, 240, 1.0f)};
+                return {rgba8(30, 34, 44, 0.56f), rgba8(34, 38, 46, 0.97f), rgba8(226, 232, 240, 1.0f)};
             case domain::NoteTint::Sunbeam:
-                return {rgba8(66, 56, 30, 0.60f), rgba8(56, 48, 26, 0.97f), rgba8(253, 230, 138, 1.0f)};
+                return {rgba8(54, 46, 22, 0.58f), rgba8(56, 48, 26, 0.97f), rgba8(253, 230, 138, 1.0f)};
             case domain::NoteTint::Mist:
-                return {rgba8(26, 48, 70, 0.60f), rgba8(24, 42, 62, 0.97f), rgba8(186, 230, 253, 1.0f)};
+                return {rgba8(22, 44, 66, 0.57f), rgba8(24, 42, 62, 0.97f), rgba8(186, 230, 253, 1.0f)};
             case domain::NoteTint::Sage:
-                return {rgba8(26, 54, 42, 0.60f), rgba8(24, 48, 38, 0.97f), rgba8(187, 247, 208, 1.0f)};
+                return {rgba8(22, 50, 38, 0.57f), rgba8(24, 48, 38, 0.97f), rgba8(187, 247, 208, 1.0f)};
             case domain::NoteTint::Blush:
-                return {rgba8(66, 34, 46, 0.60f), rgba8(58, 30, 42, 0.97f), rgba8(254, 205, 211, 1.0f)};
+                return {rgba8(60, 30, 42, 0.57f), rgba8(58, 30, 42, 0.97f), rgba8(254, 205, 211, 1.0f)};
             case domain::NoteTint::Lavender:
-                return {rgba8(48, 36, 68, 0.60f), rgba8(44, 34, 62, 0.97f), rgba8(221, 214, 254, 1.0f)};
+                return {rgba8(44, 32, 64, 0.57f), rgba8(44, 34, 62, 0.97f), rgba8(221, 214, 254, 1.0f)};
         }
     } else {
         switch (tint) {

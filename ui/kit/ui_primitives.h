@@ -39,6 +39,7 @@ struct GlassButtonSpec {
     float opacity = 1.0f;
     float fontSizeDip = 11.5f;
     uint32_t siblingGroup = 0;
+    std::string tooltip;
 };
 
 void drawGlassButton(
@@ -137,5 +138,17 @@ void drawToastPill(
     const ThemeTokens& tokens,
     float opacity = 1.0f,
     LayoutAuditList* audit = nullptr);
+
+// 7. GlassTooltip — compact Liquid Glass hover tooltip pill anchored near a button.
+[[nodiscard]] RectF computeTooltipRect(
+    SizeF viewportDip, RectF anchorDip, std::string_view text, float fontSizeDip = 11.0f) noexcept;
+
+void drawGlassTooltip(
+    UiDrawList& list,
+    SizeF viewportDip,
+    RectF anchorDip,
+    std::string_view text,
+    const ThemeTokens& tokens,
+    float opacity = 1.0f);
 
 } // namespace gn::ui::kit

@@ -50,8 +50,10 @@ struct GlassWindowCallbacks {
     // Fired on WM_CAPTURECHANGED so controllers cancel active presses/drags without committing actions.
     std::function<void()> onPointerCancel;
     std::function<bool(float wheelSteps, float dipX, float dipY)> onMouseWheel;
-    std::function<bool(uint32_t vkCode, bool ctrlDown, bool shiftDown)> onKeyDown;
+    std::function<bool(float dipX, float dipY)> onContextMenuRequested;
+    std::function<bool(uint32_t vkCode, bool ctrlDown, bool shiftDown, bool altDown)> onKeyDown;
     std::function<bool(uint32_t codepoint)> onChar;
+    std::function<bool(std::string_view utf8)> onTextInput;
     // Driven only while active; returning false immediately kills animation timer (0 idle timers).
     std::function<bool(float dtSec)> onAnimationTick;
 

@@ -134,7 +134,7 @@ void PanelHostsManager::openTrayMenu(
     cb.onPointerCancel = [this, handleTrayEvent]() {
         handleTrayEvent(trayMenuCtrl_.onPointerCancel());
     };
-    cb.onKeyDown = [this, handleTrayEvent](uint32_t vk, bool, bool) {
+    cb.onKeyDown = [this, handleTrayEvent](uint32_t vk, bool, bool, bool) {
         handleTrayEvent(trayMenuCtrl_.onKeyDown(vk));
         return true;
     };
@@ -255,12 +255,16 @@ void PanelHostsManager::openOrFocusArchive() {
         handleEvent(archiveCtrl_.onMouseWheel(steps));
         return true;
     };
-    cb.onKeyDown = [this, handleEvent](uint32_t vk, bool ctrl, bool) {
+    cb.onKeyDown = [this, handleEvent](uint32_t vk, bool ctrl, bool, bool) {
         handleEvent(archiveCtrl_.onKeyDown(vk, ctrl));
         return true;
     };
     cb.onChar = [this, handleEvent](uint32_t cp) {
         handleEvent(archiveCtrl_.onChar(cp));
+        return true;
+    };
+    cb.onTextInput = [this, handleEvent](std::string_view utf8) {
+        handleEvent(archiveCtrl_.onTextInput(utf8));
         return true;
     };
     cb.onSessionEnding = [this]() {
@@ -385,8 +389,8 @@ void PanelHostsManager::openOrFocusSettings(const ui::panels::HotkeyDisplayStatu
     cb.onPointerCancel = [this, handleEvent]() {
         handleEvent(settingsCtrl_.onPointerCancel());
     };
-    cb.onKeyDown = [this, handleEvent](uint32_t vk, bool, bool) {
-        handleEvent(settingsCtrl_.onKeyDown(vk));
+    cb.onKeyDown = [this, handleEvent](uint32_t vk, bool ctrl, bool shift, bool alt) {
+        handleEvent(settingsCtrl_.onKeyDown(vk, ctrl, shift, alt));
         return true;
     };
     cb.onSessionEnding = [this]() {

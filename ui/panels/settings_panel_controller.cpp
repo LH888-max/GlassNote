@@ -71,6 +71,7 @@ void SettingsPanelController::setHotkeyStatus(HotkeyDisplayStatus status) {
 void SettingsPanelController::setActiveTab(SettingsTab tab) {
     activeTab_ = tab;
     activeSlider_ = ActiveSlider::None;
+    recordingHotkey_ = HotkeyEditTarget::None;
     hoveredId_.clear();
     pressedId_.clear();
 }
@@ -78,6 +79,7 @@ void SettingsPanelController::setActiveTab(SettingsTab tab) {
 void SettingsPanelController::resetTransientState() {
     activeTab_ = SettingsTab::Appearance;
     activeSlider_ = ActiveSlider::None;
+    recordingHotkey_ = HotkeyEditTarget::None;
     hoveredId_.clear();
     pressedId_.clear();
     hoveredTabIdx_.reset();
@@ -132,6 +134,8 @@ SettingsPanelController::Layout SettingsPanelController::computeLayout() const n
     lo.reduceMotionToggle = {rightEdge - 36.0f, r0 + dStride + 14.0f, 36.0f, 20.0f};
     lo.reduceTransToggle = {rightEdge - 36.0f, r0 + dStride * 2.0f + 14.0f, 36.0f, 20.0f};
     lo.hotkeyCard = {kPadDip, r0 + dStride * 3.0f, cardW, 114.0f};
+    lo.hotkeyNewNoteBtn = {lo.hotkeyCard.right() - 186.0f, lo.hotkeyCard.y + 44.0f, 108.0f, 24.0f};
+    lo.hotkeyToggleShowBtn = {lo.hotkeyCard.right() - 186.0f, lo.hotkeyCard.y + 76.0f, 108.0f, 24.0f};
     return lo;
 }
 
@@ -161,6 +165,8 @@ std::string SettingsPanelController::hitTestControlId(
         if (lo.startupToggle.contains(ptDip)) return "toggle_startup";
         if (lo.reduceMotionToggle.contains(ptDip)) return "toggle_reduce_motion";
         if (lo.reduceTransToggle.contains(ptDip)) return "toggle_reduce_trans";
+        if (lo.hotkeyNewNoteBtn.contains(ptDip)) return "hotkey_new_note";
+        if (lo.hotkeyToggleShowBtn.contains(ptDip)) return "hotkey_toggle_show";
     }
     return {};
 }
@@ -316,15 +322,33 @@ SettingsPanelEvent SettingsPanelController::onPointerUp(kit::PointF ptDip) {
     }
 
     if (hit == "settings_close") {
+        recordingHotkey_ = HotkeyEditTarget::None;
         ev.closeRequested = true;
         return ev;
     }
     if (hit == "settings_tabs") {
         if (const auto idx = kit::segmentedPillHitTest(lo.tabBar, 3u, ptDip)) {
             activeTab_ = static_cast<SettingsTab>(*idx);
+            recordingHotkey_ = HotkeyEditTarget::None;
             ev.visualDirty = true;
         }
         return ev;
+    }
+    if (hit == "hotkey_new_note") {
+        recordingHotkey_ = (recordingHotkey_ == HotkeyEditTarget::NewNote)
+            ? HotkeyEditTarget::None : HotkeyEditTarget::NewNote;
+        ev.visualDirty = true;
+        return ev;
+    }
+    if (hit == "hotkey_toggle_show") {
+        recordingHotkey_ = (recordingHotkey_ == HotkeyEditTarget::ToggleShow)
+            ? HotkeyEditTarget::None : HotkeyEditTarget::ToggleShow;
+        ev.visualDirty = true;
+        return ev;
+    }
+    if (recordingHotkey_ != HotkeyEditTarget::None) {
+        recordingHotkey_ = HotkeyEditTarget::None;
+        ev.visualDirty = true;
     }
 
     const domain::AppSettings before = settings_;
@@ -380,170 +404,58 @@ SettingsPanelEvent SettingsPanelController::onPointerCancel() {
     return ev;
 }
 
-SettingsPanelEvent SettingsPanelController::onKeyDown(uint32_t vkCode) {
+SettingsPanelEvent SettingsPanelController::onKeyDown(
+    uint32_t vkCode, bool ctrlDown, bool shiftDown, bool altDown) {
     SettingsPanelEvent ev{};
+    if (recordingHotkey_ != HotkeyEditTarget::None) {
+        if (vkCode == kVkEscape) {
+            recordingHotkey_ = HotkeyEditTarget::None;
+            ev.visualDirty = true;
+            return ev;
+        }
+        // Ignore pure modifier presses until an actual key is pressed with at least one modifier.
+        if (vkCode == 0x10u || vkCode == 0x11u || vkCode == 0x12u
+            || vkCode == 0xA0u || vkCode == 0xA1u || vkCode == 0xA2u || vkCode == 0xA3u
+            || vkCode == 0xA4u || vkCode == 0xA5u) {
+            return ev;
+        }
+        if (!ctrlDown && !altDown && !shiftDown) {
+            return ev;
+        }
+        std::string keyName;
+        if (vkCode >= 'A' && vkCode <= 'Z') {
+            keyName.push_back(static_cast<char>(vkCode));
+        } else if (vkCode >= '0' && vkCode <= '9') {
+            keyName.push_back(static_cast<char>(vkCode));
+        } else if (vkCode >= 0x70u && vkCode <= 0x7Bu) {
+            keyName = "F" + std::to_string(vkCode - 0x70u + 1u);
+        } else {
+            return ev;
+        }
+        std::string spec;
+        if (ctrlDown) spec += "Ctrl+";
+        if (altDown) spec += "Alt+";
+        if (shiftDown) spec += "Shift+";
+        spec += keyName;
+
+        const domain::AppSettings before = settings_;
+        if (recordingHotkey_ == HotkeyEditTarget::NewNote) {
+            settings_.hotkeyNewNote = spec;
+        } else if (recordingHotkey_ == HotkeyEditTarget::ToggleShow) {
+            settings_.hotkeyToggleShow = spec;
+        }
+        recordingHotkey_ = HotkeyEditTarget::None;
+        domain::sanitize(settings_);
+        if (!(settings_ == before)) {
+            ev.updatedSettings = settings_;
+        }
+        ev.visualDirty = true;
+        return ev;
+    }
     if (vkCode == kVkEscape) {
         ev.closeRequested = true;
     }
     return ev;
-}
-
-kit::UiDrawList SettingsPanelController::buildDrawList(
-    const kit::ThemeTokens& tokens,
-    kit::LayoutAuditList* audit) const {
-    kit::UiDrawList list;
-    const auto lo = computeLayout();
-    const float cardW = viewportDip_.width - kPadDip * 2.0f;
-
-    // Header
-    list.addText({kPadDip + 2.0f, 14.0f, 120.0f, 26.0f}, "偏好设置", tokens.primaryText, 15.0f, kit::TextAlign::Left, true);
-    kit::drawGlassButton(list, {
-        "settings_close", lo.closeBtn, kit::IconId::Close, {}, std::nullopt,
-        hoveredId_ == "settings_close", pressedId_ == "settings_close", false, false, 1.0f, 11.5f, 501u
-    }, tokens, audit);
-
-    // Unified Panel category SegmentedPill
-    kit::drawSegmentedPill(list, {
-        "settings_tabs",
-        lo.tabBar,
-        {"外观", "贴边与交互", "常规"},
-        static_cast<size_t>(activeTab_),
-        hoveredTabIdx_,
-        1.0f,
-        12.0f,
-        502u
-    }, tokens, audit);
-
-    auto drawToggleRow = [&](float y, float rowH, std::string_view label, const char* id,
-                             kit::RectF rect, bool checked, uint32_t grp) {
-        drawRowCard(list, {kPadDip, y, cardW, rowH}, label, tokens);
-        kit::drawToggleSwitch(list, {
-            id, rect, checked, checked ? 1.0f : 0.0f, hoveredId_ == id, 1.0f, grp
-        }, tokens, audit);
-    };
-    auto drawSliderRow = [&](float y, float rowH, std::string_view label, const char* id,
-                             kit::RectF rect, float loV, float hiV, float val, ActiveSlider kind,
-                             const std::string& valText, float valW, uint32_t grp) {
-        drawRowCard(list, {kPadDip, y, cardW, rowH}, label, tokens);
-        kit::drawGlassSlider(list, {
-            id, rect, loV, hiV, val, hoveredId_ == id, activeSlider_ == kind, 1.0f, grp
-        }, tokens, audit);
-        list.addText({rect.right() + 6.0f, y, valW, rowH}, valText,
-            tokens.secondaryText, 11.5f, kit::TextAlign::Right, false, true);
-    };
-
-    const float r0 = 92.0f;
-    if (activeTab_ == SettingsTab::Appearance) {
-        const float stride = 56.0f;
-        const float rowH = 46.0f;
-
-        drawRowCard(list, {kPadDip, r0, cardW, rowH}, "外观模式", tokens);
-        kit::drawSegmentedPill(list, {
-            "theme_seg", lo.themeSeg, {"跟随系统", "浅色", "深色"},
-            themeModeToIndex(settings_.themeMode), hoveredThemeIdx_, 1.0f, 11.0f, 510u
-        }, tokens, audit);
-
-        drawRowCard(list, {kPadDip, r0 + stride, cardW, rowH}, "新建默认配色", tokens);
-        for (int i = 0; i < 6; ++i) {
-            const std::string sid = "swatch_" + std::to_string(i);
-            const auto pal = kit::tintPalette(kAllTints[i], tokens.dark);
-            kit::drawGlassButton(list, {
-                sid, lo.swatches[i], std::nullopt, {}, pal.capsuleGlow,
-                hoveredId_ == sid, pressedId_ == sid, settings_.defaultTint == kAllTints[i],
-                false, 1.0f, 11.0f, 511u
-            }, tokens, audit);
-        }
-
-        drawRowCard(list, {kPadDip, r0 + stride * 2.0f, cardW, rowH}, "全局默认字体", tokens);
-        kit::drawSegmentedPill(list, {
-            "font_seg", lo.fontSeg,
-            {std::string(kit::kFontPresets[0].label),
-             std::string(kit::kFontPresets[1].label),
-             std::string(kit::kFontPresets[2].label)},
-            kit::matchFontPresetIndex(settings_.defaultFont.family), hoveredFontIdx_, 1.0f, 11.0f, 512u
-        }, tokens, audit);
-        kit::drawGlassButton(list, {
-            "font_minus", lo.fontMinusBtn, kit::IconId::Minus, {}, std::nullopt,
-            hoveredId_ == "font_minus", pressedId_ == "font_minus", false, false, 1.0f, 11.0f, 512u
-        }, tokens, audit);
-        list.addText(lo.fontSizeLabel,
-            std::to_string(static_cast<int>(std::lround(settings_.defaultFont.sizePt))) + " pt",
-            tokens.primaryText, 11.5f, kit::TextAlign::Center, false, true);
-        kit::drawGlassButton(list, {
-            "font_plus", lo.fontPlusBtn, kit::IconId::Plus, {}, std::nullopt,
-            hoveredId_ == "font_plus", pressedId_ == "font_plus", false, false, 1.0f, 11.0f, 512u
-        }, tokens, audit);
-
-        drawSliderRow(r0 + stride * 3.0f, rowH, "活动透明度", "slider_active", lo.activeSlider,
-            domain::limits::kMinOpacity, domain::limits::kMaxOpacity, settings_.activeOpacity,
-            ActiveSlider::ActiveOpacity,
-            std::to_string(static_cast<int>(std::lround(settings_.activeOpacity * 100.0f))) + "%", 48.0f, 513u);
-        drawSliderRow(r0 + stride * 4.0f, rowH, "失焦透明度", "slider_inactive", lo.inactiveSlider,
-            domain::limits::kMinOpacity, domain::limits::kMaxOpacity, settings_.inactiveOpacity,
-            ActiveSlider::InactiveOpacity,
-            std::to_string(static_cast<int>(std::lround(settings_.inactiveOpacity * 100.0f))) + "%", 48.0f, 514u);
-        drawToggleRow(r0 + stride * 5.0f, rowH, "失焦时自动淡化", "toggle_fade",
-            lo.fadeToggle, settings_.fadeWhenInactive, 515u);
-    } else if (activeTab_ == SettingsTab::Dock) {
-        const float dStride = 58.0f;
-        const float rowH = 48.0f;
-
-        drawToggleRow(r0, rowH, "启用屏边缘贴边胶囊", "toggle_dock", lo.dockToggle, settings_.dockEnabled, 520u);
-        drawSliderRow(r0 + dStride, rowH, "贴边吸附阈值", "slider_threshold", lo.thresholdSlider,
-            static_cast<float>(domain::limits::kMinDockSnapThresholdDip),
-            static_cast<float>(domain::limits::kMaxDockSnapThresholdDip),
-            static_cast<float>(settings_.dockSnapThresholdDip), ActiveSlider::DockThreshold,
-            std::to_string(settings_.dockSnapThresholdDip) + " px", 54.0f, 521u);
-        drawSliderRow(r0 + dStride * 2.0f, rowH, "防误触悬停延迟", "slider_hover_delay", lo.hoverDelaySlider,
-            static_cast<float>(domain::limits::kMinDockHoverDelayMs),
-            static_cast<float>(domain::limits::kMaxDockHoverDelayMs),
-            static_cast<float>(settings_.dockHoverDelayMs), ActiveSlider::DockHoverDelay,
-            std::to_string(settings_.dockHoverDelayMs) + " ms", 54.0f, 522u);
-        drawSliderRow(r0 + dStride * 3.0f, rowH, "移出自动收起延迟", "slider_collapse_delay", lo.collapseDelaySlider,
-            static_cast<float>(domain::limits::kMinDockCollapseDelayMs),
-            static_cast<float>(domain::limits::kMaxDockCollapseDelayMs),
-            static_cast<float>(settings_.dockCollapseDelayMs), ActiveSlider::DockCollapseDelay,
-            std::to_string(settings_.dockCollapseDelayMs) + " ms", 54.0f, 523u);
-        drawSliderRow(r0 + dStride * 4.0f, rowH, "顶栏悬停浮现延迟", "slider_toolbar_delay", lo.toolbarDelaySlider,
-            static_cast<float>(domain::limits::kMinToolbarRevealDelayMs),
-            static_cast<float>(domain::limits::kMaxToolbarRevealDelayMs),
-            static_cast<float>(settings_.toolbarRevealDelayMs), ActiveSlider::ToolbarRevealDelay,
-            std::to_string(settings_.toolbarRevealDelayMs) + " ms", 54.0f, 524u);
-    } else {
-        const float dStride = 58.0f;
-        const float rowH = 48.0f;
-
-        drawToggleRow(r0, rowH, "开机静默启动", "toggle_startup", lo.startupToggle, settings_.launchAtStartup, 530u);
-        drawToggleRow(r0 + dStride, rowH, "减少动效（立即响应）", "toggle_reduce_motion",
-            lo.reduceMotionToggle, settings_.reduceMotionOverride, 531u);
-        drawToggleRow(r0 + dStride * 2.0f, rowH, "减少透明（高对比实体）", "toggle_reduce_trans",
-            lo.reduceTransToggle, settings_.reduceTransparencyOverride, 532u);
-
-        // Hotkey summary card
-        list.addRoundedRect(lo.hotkeyCard, 12.0f, tokens.cardSurfaceFill, tokens.popoverBorder, 1.0f);
-        list.addText({lo.hotkeyCard.x + 14.0f, lo.hotkeyCard.y + 10.0f, 140.0f, 22.0f},
-            "全局快捷键", tokens.primaryText, 12.5f, kit::TextAlign::Left, true);
-
-        auto drawHotkeyRow = [&](float rowY, std::string_view label, const std::string& spec, bool ok) {
-            list.addText({lo.hotkeyCard.x + 14.0f, rowY, 150.0f, 26.0f},
-                std::string(label), tokens.secondaryText, 12.0f, kit::TextAlign::Left);
-            const kit::RectF keyPill{lo.hotkeyCard.right() - 156.0f, rowY + 2.0f, 74.0f, 22.0f};
-            list.addRoundedRect(keyPill, 6.0f, tokens.inputFill, tokens.popoverBorder, 1.0f);
-            list.addText(keyPill, spec, tokens.primaryText, 11.0f, kit::TextAlign::Center, false, true);
-            list.addText({lo.hotkeyCard.right() - 74.0f, rowY, 60.0f, 26.0f},
-                ok ? "已启用" : "冲突", ok ? tokens.accent : tokens.dangerAccent, 11.0f, kit::TextAlign::Right);
-        };
-
-        drawHotkeyRow(lo.hotkeyCard.y + 42.0f, "新建便签", settings_.hotkeyNewNote, hotkeyStatus_.newNoteRegistered);
-        drawHotkeyRow(lo.hotkeyCard.y + 74.0f, "显示 / 隐藏全部", settings_.hotkeyToggleShow, hotkeyStatus_.toggleShowRegistered);
-    }
-
-    // Version footer (Single Source of Truth from domain::appVersion)
-    const std::string footer = "GlassNote v" + std::string(domain::appVersion()) + " · 纯本地零遥测";
-    list.addText({kPadDip, viewportDip_.height - 32.0f, cardW, 20.0f},
-        footer, tokens.secondaryText, 11.0f, kit::TextAlign::Center, false, true);
-
-    return list;
 }
 
 } // namespace gn::ui::panels
