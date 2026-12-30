@@ -133,6 +133,55 @@ void drawVectorIcon(
             list.addLine(m.pt(3.2f, 8.4f), m.pt(6.6f, 11.6f), color, sw);
             list.addLine(m.pt(6.6f, 11.6f), m.pt(12.8f, 4.4f), color, sw);
             break;
+
+        case IconId::Search:
+            list.addCircle(m.pt(7.0f, 7.0f), m.len(4.0f), noFill, color, sw);
+            list.addLine(m.pt(10.0f, 10.0f), m.pt(13.2f, 13.2f), color, sw);
+            break;
+
+        case IconId::Settings:
+            list.addCircle(m.pt(8.0f, 8.0f), m.len(2.4f), noFill, color, sw);
+            list.addCircle(m.pt(8.0f, 8.0f), m.len(5.0f), noFill, color, sw);
+            list.addLine(m.pt(8.0f, 1.8f), m.pt(8.0f, 3.0f), color, sw);
+            list.addLine(m.pt(8.0f, 13.0f), m.pt(8.0f, 14.2f), color, sw);
+            list.addLine(m.pt(1.8f, 8.0f), m.pt(3.0f, 8.0f), color, sw);
+            list.addLine(m.pt(13.0f, 8.0f), m.pt(14.2f, 8.0f), color, sw);
+            break;
+
+        case IconId::Restore:
+            list.addCircle(m.pt(8.5f, 8.5f), m.len(4.5f), noFill, color, sw);
+            list.addLine(m.pt(3.2f, 4.0f), m.pt(3.2f, 7.6f), color, sw);
+            list.addLine(m.pt(3.2f, 7.6f), m.pt(6.8f, 7.6f), color, sw);
+            break;
+
+        case IconId::Trash:
+            list.addLine(m.pt(3.0f, 4.5f), m.pt(13.0f, 4.5f), color, sw);
+            list.addLine(m.pt(6.0f, 2.8f), m.pt(10.0f, 2.8f), color, sw);
+            list.addRoundedRect(
+                {m.pt(4.2f, 4.5f).x, m.pt(4.5f, 4.5f).y, m.len(7.6f), m.len(8.8f)},
+                m.len(1.4f), noFill, color, sw);
+            list.addLine(m.pt(6.8f, 7.0f), m.pt(6.8f, 11.2f), color, sw);
+            list.addLine(m.pt(9.2f, 7.0f), m.pt(9.2f, 11.2f), color, sw);
+            break;
+
+        case IconId::Eye:
+            list.addRoundedRect(
+                {m.pt(2.0f, 4.8f).x, m.pt(2.0f, 4.8f).y, m.len(12.0f), m.len(6.4f)},
+                m.len(3.2f), noFill, color, sw);
+            list.addCircle(m.pt(8.0f, 8.0f), m.len(1.8f), color);
+            break;
+
+        case IconId::EyeOff:
+            list.addRoundedRect(
+                {m.pt(2.0f, 4.8f).x, m.pt(2.0f, 4.8f).y, m.len(12.0f), m.len(6.4f)},
+                m.len(3.2f), noFill, color, sw);
+            list.addLine(m.pt(2.8f, 13.0f), m.pt(13.2f, 3.0f), color, sw);
+            break;
+
+        case IconId::Power:
+            list.addCircle(m.pt(8.0f, 8.6f), m.len(4.6f), noFill, color, sw);
+            list.addLine(m.pt(8.0f, 2.4f), m.pt(8.0f, 7.8f), color, sw);
+            break;
     }
 }
 

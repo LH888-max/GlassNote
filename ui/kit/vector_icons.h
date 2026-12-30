@@ -22,6 +22,13 @@ enum class IconId : uint8_t {
     Archive = 10,
     Close = 11,
     Check = 12,
+    Search = 13,
+    Settings = 14,
+    Restore = 15,
+    Trash = 16,
+    Eye = 17,
+    EyeOff = 18,
+    Power = 19,
 };
 
 // Emits crisp 1.5px round-cap SF-style geometric vector primitives into UiDrawList.

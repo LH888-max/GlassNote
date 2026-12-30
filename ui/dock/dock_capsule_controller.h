@@ -22,6 +22,7 @@ public:
     explicit DockCapsuleController(const domain::IClock& clock) noexcept;
 
     void setReduceMotion(bool reduceMotion) noexcept;
+    void onSettingsChanged(const domain::AppSettings& settings) noexcept;
 
     // Evaluates drag end for <=16 dip outer-edge snapping; returns true if docked.
     bool onDragEnd(

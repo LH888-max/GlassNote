@@ -60,6 +60,11 @@ void drawGlassButton(
         list.addRoundedRect(spec.boundsDip, radius, bg);
     }
 
+    const RgbaColor fg = spec.destructive
+        ? tokens.dangerAccent
+        : (spec.active ? tokens.accent : tokens.primaryText);
+    float auditHPad = 3.0f;
+
     if (spec.swatchFill.has_value()) {
         const PointF c = spec.boundsDip.center();
         const float r = std::max(4.0f, std::min(spec.boundsDip.width, spec.boundsDip.height) * 0.36f);
@@ -68,10 +73,37 @@ void drawGlassButton(
         if (spec.active) {
             list.addCircle(c, r + 2.2f, {0.0f, 0.0f, 0.0f, 0.0f}, scaleAlpha(tokens.accent, alpha), 1.75f);
         }
+    } else if (spec.icon.has_value() && !spec.label.empty()) {
+        if (bg.a <= 0.001f) {
+            list.addRoundedRect(
+                spec.boundsDip,
+                radius,
+                scaleAlpha(tokens.inputFill, alpha * 0.7f),
+                scaleAlpha(tokens.popoverBorder, alpha * 0.8f),
+                0.75f);
+        }
+        const float iconSide = std::clamp(spec.boundsDip.height - 14.0f, 10.0f, 14.0f);
+        const float gap = 4.0f;
+        const float textW = estimateTextWidthDip(spec.label, spec.fontSizeDip);
+        const float contentW = std::min(spec.boundsDip.width - 10.0f, iconSide + gap + textW);
+        const float startX = spec.boundsDip.x + std::max(5.0f, (spec.boundsDip.width - contentW) * 0.5f);
+        const RectF iconRect{
+            startX,
+            spec.boundsDip.center().y - iconSide * 0.5f,
+            iconSide,
+            iconSide,
+        };
+        drawVectorIcon(list, *spec.icon, iconRect, scaleAlpha(fg, alpha), tokens.iconStrokeWidthDip);
+        const float labelX = iconRect.right() + gap;
+        const RectF labelRect{
+            labelX,
+            spec.boundsDip.y,
+            std::max(1.0f, spec.boundsDip.right() - labelX - 4.0f),
+            spec.boundsDip.height,
+        };
+        list.addText(labelRect, spec.label, scaleAlpha(fg, alpha), spec.fontSizeDip, TextAlign::Left, spec.active);
+        auditHPad = (iconSide + gap) * 0.5f + 4.0f;
     } else if (spec.icon.has_value()) {
-        RgbaColor fg = spec.destructive
-            ? tokens.dangerAccent
-            : (spec.active ? tokens.accent : tokens.primaryText);
         const float iconSide = std::max(8.0f, std::min(spec.boundsDip.width, spec.boundsDip.height) - 8.0f);
         const RectF iconRect{
             spec.boundsDip.center().x - iconSide * 0.5f,
@@ -81,9 +113,14 @@ void drawGlassButton(
         };
         drawVectorIcon(list, *spec.icon, iconRect, scaleAlpha(fg, alpha), tokens.iconStrokeWidthDip);
     } else if (!spec.label.empty()) {
-        const RgbaColor fg = spec.destructive
-            ? tokens.dangerAccent
-            : (spec.active ? tokens.accent : tokens.primaryText);
+        if (bg.a <= 0.001f) {
+            list.addRoundedRect(
+                spec.boundsDip,
+                radius,
+                scaleAlpha(tokens.inputFill, alpha * 0.7f),
+                scaleAlpha(tokens.popoverBorder, alpha * 0.8f),
+                0.75f);
+        }
         list.addText(
             spec.boundsDip,
             spec.label,
@@ -101,7 +138,7 @@ void drawGlassButton(
             spec.boundsDip,
             spec.label,
             spec.fontSizeDip,
-            3.0f,
+            auditHPad,
         });
     }
 }

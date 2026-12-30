@@ -19,6 +19,10 @@ void DockCapsuleController::setReduceMotion(bool reduceMotion) noexcept {
     }
 }
 
+void DockCapsuleController::onSettingsChanged(const domain::AppSettings& settings) noexcept {
+    fsm_.setDelays(settings.dockHoverDelayMs, settings.dockCollapseDelayMs);
+}
+
 void DockCapsuleController::captureMonitorGeometry(
     const domain::RectI& physicalNoteBounds,
     const domain::DisplayLayout& displays) noexcept {

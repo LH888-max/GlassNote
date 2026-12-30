@@ -42,6 +42,10 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
         tokens.popoverPillFill = rgba8(255, 255, 255, 0.12f);
         tokens.popoverSurfaceFill = rgba8(28, 32, 40, 0.90f);
         tokens.popoverBorder = rgba8(255, 255, 255, 0.22f);
+        tokens.cardSurfaceFill = rgba8(255, 255, 255, 0.08f);
+        tokens.inputFill = rgba8(255, 255, 255, 0.10f);
+        tokens.modalScrim = rgba8(8, 10, 14, 0.56f);
+        tokens.dividerLine = rgba8(255, 255, 255, 0.14f);
         tokens.buttonHoverFill = rgba8(255, 255, 255, 0.14f);
         tokens.buttonPressedFill = rgba8(255, 255, 255, 0.22f);
         tokens.buttonActiveFill = rgba8(10, 132, 255, 0.26f);
@@ -67,6 +71,10 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
         tokens.popoverPillFill = rgba8(255, 255, 255, 0.68f);
         tokens.popoverSurfaceFill = rgba8(250, 251, 254, 0.92f);
         tokens.popoverBorder = rgba8(15, 23, 42, 0.12f);
+        tokens.cardSurfaceFill = rgba8(255, 255, 255, 0.52f);
+        tokens.inputFill = rgba8(255, 255, 255, 0.68f);
+        tokens.modalScrim = rgba8(15, 23, 42, 0.34f);
+        tokens.dividerLine = rgba8(15, 23, 42, 0.10f);
         tokens.buttonHoverFill = rgba8(15, 23, 42, 0.08f);
         tokens.buttonPressedFill = rgba8(15, 23, 42, 0.15f);
         tokens.buttonActiveFill = rgba8(0, 122, 255, 0.18f);
