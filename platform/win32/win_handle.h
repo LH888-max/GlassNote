@@ -37,10 +37,10 @@ public:
     HandleT release() noexcept { return std::exchange(handle_, InvalidValue); }
 
     void reset(HandleT next = InvalidValue) noexcept {
-        if (handle_ != InvalidValue) {
-            CloserFn{}(handle_);
+        HandleT old = std::exchange(handle_, next);
+        if (old != InvalidValue) {
+            CloserFn{}(old);
         }
-        handle_ = next;
     }
 
     HandleT* put() noexcept {
@@ -67,12 +67,16 @@ struct RegKeyCloser {
 struct GdiObjCloser {
     void operator()(HGDIOBJ h) const noexcept { ::DeleteObject(h); }
 };
+struct KernelHandleCloser {
+    void operator()(HANDLE h) const noexcept { ::CloseHandle(h); }
+};
 
 using UniqueHwnd = UniqueWinHandle<HWND, HwndCloser, nullptr>;
 using UniqueHmodule = UniqueWinHandle<HMODULE, HmoduleCloser, nullptr>;
 using UniqueHicon = UniqueWinHandle<HICON, HiconCloser, nullptr>;
 using UniqueRegKey = UniqueWinHandle<HKEY, RegKeyCloser, nullptr>;
 using UniqueGdiObj = UniqueWinHandle<HGDIOBJ, GdiObjCloser, nullptr>;
+using UniqueHandle = UniqueWinHandle<HANDLE, KernelHandleCloser, nullptr>;
 
 // Scoped OLE STA initialization guard (required by MSFTEDIT clipboard & TSF Chinese Pinyin IME).
 class ScopedOleInit final {

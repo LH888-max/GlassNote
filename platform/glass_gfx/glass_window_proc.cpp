@@ -198,7 +198,7 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
         case WM_ACTIVATE: {
             const bool active = LOWORD(wparam) != WA_INACTIVE;
             setFocused(active);
-            if (active && editorVisible && ::GetFocus() != hwnd) {
+            if (active && ::GetFocus() != hwnd) {
                 ::SetFocus(hwnd);
             }
             return 0;
@@ -233,7 +233,7 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
             const auto guard = aliveToken;
             const float dipX = static_cast<float>(GET_X_LPARAM(lparam)) / dpiScale;
             const float dipY = static_cast<float>(GET_Y_LPARAM(lparam)) / dpiScale;
-            if (editorVisible && ::GetFocus() != hwnd) {
+            if (::GetFocus() != hwnd) {
                 ::SetFocus(hwnd);
             }
             if (callbacks.onPointerDown && callbacks.onPointerDown(dipX, dipY)) {
@@ -246,6 +246,7 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
             break;
         }
         case WM_LBUTTONUP: {
+            const auto guard = aliveToken;
             const float dipX = static_cast<float>(GET_X_LPARAM(lparam)) / dpiScale;
             const float dipY = static_cast<float>(GET_Y_LPARAM(lparam)) / dpiScale;
             if (pointerCapturedByChrome) {
@@ -253,26 +254,34 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
                 if (::GetCapture() == hwnd) {
                     ::ReleaseCapture();
                 }
-                if (callbacks.onPointerUp) {
-                    (void)callbacks.onPointerUp(dipX, dipY);
+                if (auto cb = callbacks.onPointerUp) {
+                    (void)cb(dipX, dipY);
                 }
-                checkHoverLeave();
+                if (*guard && hwnd != nullptr) {
+                    checkHoverLeave();
+                }
                 return 0;
             }
-            if (callbacks.onPointerUp && callbacks.onPointerUp(dipX, dipY)) {
-                return 0;
+            if (auto cb = callbacks.onPointerUp) {
+                if (cb(dipX, dipY)) {
+                    return 0;
+                }
             }
             break;
         }
-        case WM_CAPTURECHANGED:
+        case WM_CAPTURECHANGED: {
+            const auto guard = aliveToken;
             if (pointerCapturedByChrome) {
                 pointerCapturedByChrome = false;
-                if (callbacks.onPointerUp) {
-                    (void)callbacks.onPointerUp(cursorDipX, cursorDipY);
+                if (auto cb = callbacks.onPointerCancel) {
+                    cb();
                 }
-                checkHoverLeave();
+                if (*guard && hwnd != nullptr) {
+                    checkHoverLeave();
+                }
             }
             return 0;
+        }
         case WM_MOUSELEAVE:
             trackingMouse = false;
             checkHoverLeave();
@@ -281,6 +290,18 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
             trackingNcMouse = false;
             checkHoverLeave();
             return 0;
+        case WM_MOUSEWHEEL: {
+            POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            ::ScreenToClient(hwnd, &pt);
+            const float dipX = static_cast<float>(pt.x) / dpiScale;
+            const float dipY = static_cast<float>(pt.y) / dpiScale;
+            const float steps = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wparam))
+                / static_cast<float>(WHEEL_DELTA);
+            if (callbacks.onMouseWheel && callbacks.onMouseWheel(steps, dipX, dipY)) {
+                return 0;
+            }
+            break;
+        }
         case WM_KEYDOWN: {
             const bool ctrl = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
             const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -289,12 +310,43 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
             }
             break;
         }
+        case WM_CHAR: {
+            if (!editorVisible && callbacks.onChar) {
+                const uint16_t ch = static_cast<uint16_t>(wparam);
+                if (ch >= 0xD800u && ch <= 0xDBFFu) {
+                    pendingHighSurrogate = ch;
+                    return 0;
+                }
+                uint32_t cp = ch;
+                if (ch >= 0xDC00u && ch <= 0xDFFFu) {
+                    if (pendingHighSurrogate != 0) {
+                        cp = 0x10000u
+                            + ((static_cast<uint32_t>(pendingHighSurrogate - 0xD800u) << 10)
+                                | static_cast<uint32_t>(ch - 0xDC00u));
+                        pendingHighSurrogate = 0;
+                    } else {
+                        return 0;
+                    }
+                } else {
+                    pendingHighSurrogate = 0;
+                }
+                if (cp >= 0x20u && callbacks.onChar(cp)) {
+                    return 0;
+                }
+                return 0;
+            }
+            break;
+        }
         case WM_SETCURSOR:
             if (LOWORD(lparam) == HTCLIENT) {
-                if (!editorVisible
-                    || (callbacks.onHitTestInteractive
-                        && callbacks.onHitTestInteractive(cursorDipX, cursorDipY))) {
+                const bool overInteractive = callbacks.onHitTestInteractive
+                    && callbacks.onHitTestInteractive(cursorDipX, cursorDipY);
+                if (overInteractive) {
                     ::SetCursor(::LoadCursorW(nullptr, IDC_HAND));
+                    return TRUE;
+                }
+                if (!editorVisible) {
+                    ::SetCursor(::LoadCursorW(nullptr, IDC_ARROW));
                     return TRUE;
                 }
                 LRESULT richRes = 0;
@@ -380,7 +432,7 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
             break;
     }
 
-    if (editorVisible && isRichEditForwardMsg(msg)) {
+    if (editorVisible && config.enableRichEdit && isRichEditForwardMsg(msg)) {
         LRESULT richResult = 0;
         if (richEdit.handleWindowMessage(msg, wparam, lparam, richResult)) {
             return richResult;

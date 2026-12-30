@@ -25,6 +25,7 @@ struct GlassWindowConfig {
     };
     bool alwaysOnTop = false;
     bool showInTaskbar = false;
+    bool enableRichEdit = true;
     float topDragHeightDip = 28.0f;
     float contentPaddingDip = 14.0f;
     float resizeBorderDip = 6.0f;
@@ -46,7 +47,11 @@ struct GlassWindowCallbacks {
     std::function<bool(float dipX, float dipY)> onPointerMove;
     std::function<bool(float dipX, float dipY)> onPointerDown;
     std::function<bool(float dipX, float dipY)> onPointerUp;
+    // Fired on WM_CAPTURECHANGED so controllers cancel active presses/drags without committing actions.
+    std::function<void()> onPointerCancel;
+    std::function<bool(float wheelSteps, float dipX, float dipY)> onMouseWheel;
     std::function<bool(uint32_t vkCode, bool ctrlDown, bool shiftDown)> onKeyDown;
+    std::function<bool(uint32_t codepoint)> onChar;
     // Driven only while active; returning false immediately kills animation timer (0 idle timers).
     std::function<bool(float dtSec)> onAnimationTick;
 

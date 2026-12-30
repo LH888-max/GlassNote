@@ -29,6 +29,9 @@ int32_t GlassNoteWindow::Impl::dipPx(float dip) const noexcept {
 }
 
 void GlassNoteWindow::Impl::updateRichEditLayout() {
+    if (!config.enableRichEdit) {
+        return;
+    }
     const float wDip = static_cast<float>(widthPx) / dpiScale;
     const float hDip = static_cast<float>(heightPx) / dpiScale;
     const float pad = config.contentPaddingDip;
@@ -41,12 +44,16 @@ void GlassNoteWindow::Impl::setFocused(bool nextFocused) {
     if (focused == nextFocused) {
         return;
     }
+    const auto guard = aliveToken;
     focused = nextFocused;
-    richEdit.onFocusChanged(focused && editorVisible);
-    if (callbacks.onFocusChanged) {
-        callbacks.onFocusChanged(focused);
+    if (config.enableRichEdit) {
+        richEdit.onFocusChanged(focused && editorVisible);
     }
-    if (hwnd != nullptr) {
+    if (callbacks.onFocusChanged) {
+        auto cb = callbacks.onFocusChanged;
+        cb(focused);
+    }
+    if (*guard && hwnd != nullptr) {
         ::InvalidateRect(hwnd, nullptr, FALSE);
     }
 }
@@ -91,7 +98,7 @@ void GlassNoteWindow::Impl::renderFrame() {
 
     hub->internalImpl()->drawGlassSurface(rtv, frame);
     d2d->BeginDraw();
-    if (editorVisible) {
+    if (editorVisible && config.enableRichEdit) {
         richEdit.drawD2D(d2d, style.accent);
     }
     if (!overlayList.empty()) {
@@ -156,6 +163,7 @@ bool GlassNoteWindow::create(
     impl_->config = config;
     impl_->style = style;
     impl_->callbacks = std::move(callbacks);
+    impl_->editorVisible = config.enableRichEdit;
     platform::ScreenBounds screenProbe;
     impl_->dpiScale = screenProbe.dpiScaleForRect(config.initialPhysicalBounds);
 
@@ -186,8 +194,11 @@ bool GlassNoteWindow::create(
     impl_->heightPx = (cr.bottom > cr.top) ? (cr.bottom - cr.top) : h;
     impl_->dpiScale = queryHwndDpiScale(hwnd);
 
-    if (!impl_->backdrop.initialize(hub, hwnd, impl_->widthPx, impl_->heightPx, impl_->dpiScale, style, error)
-        || !impl_->richEdit.initialize(hwnd, error)) {
+    if (!impl_->backdrop.initialize(hub, hwnd, impl_->widthPx, impl_->heightPx, impl_->dpiScale, style, error)) {
+        destroy();
+        return false;
+    }
+    if (config.enableRichEdit && !impl_->richEdit.initialize(hwnd, error)) {
         destroy();
         return false;
     }
@@ -196,18 +207,20 @@ bool GlassNoteWindow::create(
         [implPtr = impl_.get()]() { implPtr->onBeforeDeviceReset(); },
         [implPtr = impl_.get()]() { implPtr->onAfterDeviceReset(); });
 
-    impl_->richEdit.setTextColor(style.primaryText);
-    impl_->updateRichEditLayout();
-    impl_->richEdit.setTextChangedCallback([this](std::string_view utf8) {
-        if (impl_->callbacks.onTextChanged) {
-            impl_->callbacks.onTextChanged(utf8);
-        }
-    });
-    impl_->richEdit.setInvalidateCallback([this]() {
-        if (impl_->hwnd != nullptr) {
-            ::InvalidateRect(impl_->hwnd, nullptr, FALSE);
-        }
-    });
+    if (config.enableRichEdit) {
+        impl_->richEdit.setTextColor(style.primaryText);
+        impl_->updateRichEditLayout();
+        impl_->richEdit.setTextChangedCallback([this](std::string_view utf8) {
+            if (impl_->callbacks.onTextChanged) {
+                impl_->callbacks.onTextChanged(utf8);
+            }
+        });
+        impl_->richEdit.setInvalidateCallback([this]() {
+            if (impl_->hwnd != nullptr) {
+                ::InvalidateRect(impl_->hwnd, nullptr, FALSE);
+            }
+        });
+    }
     return true;
 }
 
@@ -239,9 +252,13 @@ void GlassNoteWindow::show(bool activate) {
     if (!isCreated()) {
         return;
     }
-    ::ShowWindow(impl_->hwnd, activate ? SW_SHOW : SW_SHOWNOACTIVATE);
+    const int cmd = activate
+        ? (::IsIconic(impl_->hwnd) ? SW_RESTORE : SW_SHOW)
+        : SW_SHOWNOACTIVATE;
+    ::ShowWindow(impl_->hwnd, cmd);
     ::UpdateWindow(impl_->hwnd);
     if (activate) {
+        (void)::SetForegroundWindow(impl_->hwnd);
         ::SetFocus(impl_->hwnd);
     }
 }
@@ -268,7 +285,9 @@ void GlassNoteWindow::setStyle(const GlassSurfaceStyle& style) {
     }
     impl_->style = style;
     impl_->backdrop.updateStyle(style, impl_->dpiScale);
-    impl_->richEdit.setTextColor(style.primaryText);
+    if (impl_->config.enableRichEdit) {
+        impl_->richEdit.setTextColor(style.primaryText);
+    }
     requestRepaint();
 }
 
@@ -342,11 +361,14 @@ void GlassNoteWindow::setOverlayDrawList(OverlayDrawList list, bool repaint) {
 }
 
 void GlassNoteWindow::setEditorVisible(bool visible) {
-    if (!impl_ || impl_->editorVisible == visible) {
+    const bool effective = visible && impl_ && impl_->config.enableRichEdit;
+    if (!impl_ || impl_->editorVisible == effective) {
         return;
     }
-    impl_->editorVisible = visible;
-    impl_->richEdit.onFocusChanged(impl_->focused && impl_->editorVisible);
+    impl_->editorVisible = effective;
+    if (impl_->config.enableRichEdit) {
+        impl_->richEdit.onFocusChanged(impl_->focused && impl_->editorVisible);
+    }
     requestRepaint();
 }
 
@@ -408,7 +430,9 @@ void GlassNoteWindow::stopAnimationLoop() noexcept {
     }
 }
 
-ITextSurface* GlassNoteWindow::textSurface() noexcept { return isCreated() ? &impl_->richEdit : nullptr; }
+ITextSurface* GlassNoteWindow::textSurface() noexcept {
+    return (isCreated() && impl_->config.enableRichEdit) ? &impl_->richEdit : nullptr;
+}
 
 domain::RectI GlassNoteWindow::boundsPhysical() const noexcept {
     if (!isCreated()) {

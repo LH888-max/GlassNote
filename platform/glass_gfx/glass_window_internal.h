@@ -59,6 +59,7 @@ struct GlassNoteWindow::Impl {
     std::chrono::steady_clock::time_point lastAnimTick{};
 
     bool pointerCapturedByChrome = false;
+    uint16_t pendingHighSurrogate = 0;
     domain::RectI sizeMoveStartBounds{};
     double lastFrameMs = 0.0;
 
