@@ -44,6 +44,8 @@ public:
 
     [[nodiscard]] BackdropTier activeTier() const noexcept;
     [[nodiscard]] bool isUsingHostBackdrop() const noexcept;
+    [[nodiscard]] bool hasActiveBlurEffect() const noexcept;
+    [[nodiscard]] std::string backdropDiagnostic() const;
     // True when WinRT Composition root visual owns surface opacity (shader must not double-apply).
     [[nodiscard]] bool handlesOpacityInCompositor() const noexcept;
     [[nodiscard]] IDXGISwapChain1* swapChain() const noexcept;

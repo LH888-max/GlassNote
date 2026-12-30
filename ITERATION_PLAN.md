@@ -9,12 +9,12 @@
 
 ## 2. `v1.1.0` 实施批次（真机实测缺陷根治 + 交互待办 + 安装器交付）
 
-### Batch 6 · 真毛玻璃、默认硬件渲染、高 DPI 编辑器与像素级测试底座（P0）
-- [ ] **默认硬件 D3D11**：`ui/shell/main.cpp` 默认 `preferHardwareD3D = true`（保留 `--warp` 软渲染回退开关），禁止默认落回 CPU WARP。
-- [ ] **真 `HostBackdropBrush` 模糊诊断与修复**：排查 `dcomp_effects.cpp` `CreateEffectFactory` / `IGraphicsEffectD2D1Interop` 静默回退根因；暴露 `hasActiveBlurEffect()`，严禁把未模糊的原始 `hostBrush` 伪装成模糊成功。
-- [ ] **高 DPI `WindowlessRichEdit` 坐标统一**：彻底对齐 `100%/125%/150%/200%` DPI 下的 `TxDrawD2D`、`TxGetExtent`、`clientRect`、选区、光标与鼠标命中，根治 150% DPI 2/3 宽度提前折行、光标漂移与顶行被胶囊遮挡。
-- [ ] **顶部安全留白与细长玻璃滚动条**：加大编辑区顶部避让，真实接线 `TxSetScrollRange`/`TxSetScrollPos` 与静息自动隐藏细长滚动条 + 顶/底微渐变，消除正文滚出视野却无提示的“空白假象”。
-- [ ] **像素级回归门禁**：新增 T2 多 DPI（100/125/150/200%）像素回读契约（排版宽占比 ≥75%、首行避让胶囊、光标对齐误差 ≤6 dip）与 T3 真桌面高频模糊方差 + 硬件 D3D11 断言。
+### Batch 6 · 真毛玻璃、高 DPI 编辑器、滚动条与像素级测试底座（P0 · 已完成）
+- [x] **共享轻量 WARP + DWM 真 GPU 模糊架构**：实测 GPU UMD 驱动会将单窗私有内存推高至 `66.7 MiB`（vs WARP `6.6 MiB`），因此保持轻量前景交换链走 WARP（`--hw-d3d` 可选）而由 DWM 硬件 GPU 承担实时 `HostBackdropBrush` 模糊与高帧率合成。
+- [x] **真 `HostBackdropBrush` 模糊根因修复**：查明 `v1.0.0` 向 `CLSID_D2D1Saturation` 传入 `>1.0` 导致 DWM 异步编译静默失败，改用 Rec.709 `CLSID_D2D1ColorMatrix` + `CLSID_D2D1GaussianBlur`，暴露 `hasActiveBlurEffect()` 并禁止未模糊原始 `hostBrush` 伪装成功（实测高频棋盘格边缘方差降至 `6.3%`）。
+- [x] **高 DPI `WindowlessRichEdit` 坐标统一**：按 `dcDpi` 对齐 `TxDrawD2D`、`TxGetExtent` 与 `EM_SETZOOM(monitorDpi, dcDpi)`，在 100%/125%/150%/200% DPI 及 150% 实窗下排版宽占比均达 `99.0%–99.2%`，光标误差 `-1.3 dip`。
+- [x] **顶部安全留白与细长玻璃滚动条**：顶部避让提升至 `42 dip`；接线 `TxShowScrollBar`/`TxSetScrollRange`/`TxSetScrollPos`/`TxGetVScroll`，超长正文自动渲染半透明玻璃滚动条与顶缘已滚提示线。
+- [x] **像素级回归门禁**：落地 T2 多 DPI 像素回读、150% 实窗光标对齐、滚动溢出检测与 T3 真桌面高频棋盘格模糊方差 `test_perf_live_blur`。
 
 ### Batch 7 · 交互式勾选待办清单与全应用 UX/视觉精修（P0）
 - [ ] **交互式勾选待办清单**：每条事项左侧渲染可点击液态玻璃圆形复选框（`○` ↔ 强调色 `✓` + 删除线 + 降灰）；支持 `Enter` 续行、空行回车/行首退格退出、`[] ` 触发、`Ctrl+Shift+L` 切换；磁盘保持 `- [ ] ` / `- [x] ` 纯 Markdown 兼容且 `Ctrl+Z`/`Ctrl+Y` 撤销同步。

@@ -459,6 +459,13 @@ if(GN_BUILD_TESTS)
                 RESOURCE_LOCK desktop_window
                 TIMEOUT 60
             )
+
+            add_test(NAME test_perf_live_blur COMMAND gn_tests_t3_perf "[live_blur]")
+            set_tests_properties(test_perf_live_blur PROPERTIES
+                LABELS "t3_perf;shell"
+                RESOURCE_LOCK desktop_window
+                TIMEOUT 60
+            )
         endif()
     endif()
 endif()

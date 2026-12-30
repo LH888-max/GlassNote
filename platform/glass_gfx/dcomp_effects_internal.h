@@ -14,9 +14,16 @@ namespace gn::gfx::detail {
 
 [[nodiscard]] bool ensureHubDispatcherQueue(D2DDeviceHub::Impl& hub) noexcept;
 
-// Builds HostBackdropBrush -> SaturationEffect -> GaussianBlurEffect; falls back to raw hostBrush.
-[[nodiscard]] Microsoft::WRL::ComPtr<ABI::Windows::UI::Composition::ICompositionBrush>
-createHostBackdropEffectBrush(
+struct HostBackdropEffectResult {
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Composition::ICompositionBrush> brush;
+    Microsoft::WRL::ComPtr<ABI::Windows::UI::Composition::ICompositionEffectFactory> factory;
+    bool blurActive = false;
+    HRESULT failureHr = S_OK;
+    const char* failedStep = nullptr;
+};
+
+// Builds HostBackdropBrush -> SaturationEffect -> GaussianBlurEffect without silent blur pretending.
+[[nodiscard]] HostBackdropEffectResult createHostBackdropEffectBrush(
     ABI::Windows::UI::Composition::ICompositor* compositor,
     ABI::Windows::UI::Composition::ICompositionBrush* hostBrush,
     float blurDip,

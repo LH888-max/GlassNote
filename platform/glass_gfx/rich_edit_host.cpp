@@ -8,9 +8,9 @@ namespace gn::gfx::detail {
 
 namespace {
 
-[[nodiscard]] LONG pxToHimetric(int32_t px, float dpiScale) noexcept {
-    const double dpi = 96.0 * static_cast<double>(std::clamp(dpiScale, 0.5f, 5.0f));
-    return static_cast<LONG>(std::llround((static_cast<double>(px) * 2540.0) / dpi));
+[[nodiscard]] LONG pxToHimetricAtDpi(int32_t px, float dpi) noexcept {
+    const double safeDpi = static_cast<double>(std::clamp(dpi, 48.0f, 480.0f));
+    return static_cast<LONG>(std::llround((static_cast<double>(px) * 2540.0) / safeDpi));
 }
 
 [[nodiscard]] std::string convertCrLfToLf(std::string_view input) {
@@ -94,6 +94,19 @@ COLORREF rgbaToColorRef(RgbaF c) noexcept {
         return static_cast<BYTE>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
     };
     return RGB(ch(c.r), ch(c.g), ch(c.b));
+}
+
+float queryHostDcDpi(HWND hostHwnd) noexcept {
+    HDC hdc = ::GetDC(hostHwnd);
+    int logPixels = 96;
+    if (hdc != nullptr) {
+        logPixels = ::GetDeviceCaps(hdc, LOGPIXELSX);
+        ::ReleaseDC(hostHwnd, hdc);
+    }
+    if (logPixels < 48 || logPixels > 480) {
+        return 96.0f;
+    }
+    return static_cast<float>(logPixels);
 }
 
 RichEditTextHost::RichEditTextHost() {
@@ -226,10 +239,29 @@ HDC RichEditTextHost::TxGetDC() { return hostHwnd != nullptr ? ::GetDC(hostHwnd)
 INT RichEditTextHost::TxReleaseDC(HDC hdc) {
     return (hostHwnd != nullptr && hdc != nullptr) ? ::ReleaseDC(hostHwnd, hdc) : 1;
 }
-BOOL RichEditTextHost::TxShowScrollBar(INT, BOOL) { return TRUE; }
+BOOL RichEditTextHost::TxShowScrollBar(INT fnBar, BOOL fShow) {
+    if (fnBar == SB_VERT) {
+        vScrollVisible = (fShow != FALSE);
+        triggerInvalidate();
+    }
+    return TRUE;
+}
 BOOL RichEditTextHost::TxEnableScrollBar(INT, INT) { return TRUE; }
-BOOL RichEditTextHost::TxSetScrollRange(INT, LONG, INT, BOOL) { return TRUE; }
-BOOL RichEditTextHost::TxSetScrollPos(INT, INT, BOOL) { return TRUE; }
+BOOL RichEditTextHost::TxSetScrollRange(INT fnBar, LONG nMinPos, INT nMaxPos, BOOL fRedraw) {
+    if (fnBar == SB_VERT) {
+        vScrollMin = nMinPos;
+        vScrollMax = nMaxPos;
+        if (fRedraw) triggerInvalidate();
+    }
+    return TRUE;
+}
+BOOL RichEditTextHost::TxSetScrollPos(INT fnBar, INT nPos, BOOL fRedraw) {
+    if (fnBar == SB_VERT) {
+        vScrollPos = nPos;
+        if (fRedraw) triggerInvalidate();
+    }
+    return TRUE;
+}
 void RichEditTextHost::TxInvalidateRect(LPCRECT, BOOL) { triggerInvalidate(); }
 void RichEditTextHost::TxViewChange(BOOL) { triggerInvalidate(); }
 
@@ -408,8 +440,9 @@ HRESULT RichEditTextHost::TxGetExtent(LPSIZEL lpExtent) {
     if (lpExtent == nullptr) {
         return E_POINTER;
     }
-    lpExtent->cx = pxToHimetric(std::max<LONG>(1, clientRectPx.right - clientRectPx.left), dpiScale);
-    lpExtent->cy = pxToHimetric(std::max<LONG>(1, clientRectPx.bottom - clientRectPx.top), dpiScale);
+    // MSFTEDIT converts HIMETRIC extents via TxGetDC()'s LOGPIXELSX (dcDpi).
+    lpExtent->cx = pxToHimetricAtDpi(std::max<LONG>(1, clientRectPx.right - clientRectPx.left), dcDpi);
+    lpExtent->cy = pxToHimetricAtDpi(std::max<LONG>(1, clientRectPx.bottom - clientRectPx.top), dcDpi);
     return S_OK;
 }
 

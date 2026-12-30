@@ -26,7 +26,7 @@ struct GlassWindowConfig {
     bool alwaysOnTop = false;
     bool showInTaskbar = false;
     bool enableRichEdit = true;
-    float topDragHeightDip = 28.0f;
+    float topDragHeightDip = 34.0f;
     float contentPaddingDip = 14.0f;
     float resizeBorderDip = 6.0f;
     domain::SizeI minSizeDip{domain::limits::kMinNoteWidthDip, domain::limits::kMinNoteHeightDip};
@@ -115,6 +115,8 @@ public:
     [[nodiscard]] float dpiScale() const noexcept;
     [[nodiscard]] BackdropTier activeTier() const noexcept;
     [[nodiscard]] bool isUsingHostBackdrop() const noexcept;
+    [[nodiscard]] bool hasActiveBlurEffect() const noexcept;
+    [[nodiscard]] std::string backdropDiagnostic() const;
     [[nodiscard]] double lastFrameDurationMs() const noexcept;
     [[nodiscard]] uint64_t renderedFrameCount() const noexcept;
     [[nodiscard]] uint32_t activeTimerCount() const noexcept;

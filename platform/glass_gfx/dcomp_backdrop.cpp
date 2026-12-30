@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace gn::gfx {
 
@@ -52,6 +53,9 @@ struct DCompBackdrop::Impl {
     BackdropTier tier = BackdropTier::FrostedFallback;
     bool usingWinRtComposition = false;
     bool hasHostBackdrop = false;
+    bool blurEffectActive = false;
+    HRESULT lastBlurHr = S_OK;
+    const char* lastBlurFailedStep = nullptr;
 
     ComPtr<IDXGISwapChain1> swapChain;
     ComPtr<ID3D11RenderTargetView> backBufferRtv;
@@ -64,6 +68,7 @@ struct DCompBackdrop::Impl {
     ComPtr<WUC::ISpriteVisual> backdropVisual;
     ComPtr<WUC::ISpriteVisual> foregroundVisual;
     ComPtr<WUC::ICompositionBrush> hostBackdropBrush;
+    ComPtr<WUC::ICompositionEffectFactory> backdropEffectFactory;
     ComPtr<WUC::ICompositionSurface> foregroundSurface;
 
     ComPtr<IDCompositionTarget> classicTarget;
@@ -132,14 +137,24 @@ struct DCompBackdrop::Impl {
             return;
         }
 
-        auto brush = detail::createHostBackdropEffectBrush(
+        const auto effect = detail::createHostBackdropEffectBrush(
             compositor.Get(), hostBackdropBrush.Get(),
             style.backdropBlurDip, dpiScale, style.backdropSaturation);
-        if (brush) {
-            backdropVisual->put_Brush(brush.Get());
+        blurEffectActive = effect.blurActive;
+        lastBlurHr = effect.failureHr;
+        lastBlurFailedStep = effect.failedStep;
+        if (effect.blurActive && effect.brush) {
+            backdropEffectFactory = effect.factory;
+            backdropVisual->put_Brush(effect.brush.Get());
+            bgVis->put_IsVisible(TRUE);
             currentBlurDip = style.backdropBlurDip;
             currentBlurDpi = dpiScale;
             currentSaturation = style.backdropSaturation;
+        } else {
+            // Never show raw unblurred hostBrush disguised as frosted glass.
+            backdropEffectFactory.Reset();
+            backdropVisual->put_Brush(nullptr);
+            bgVis->put_IsVisible(FALSE);
         }
     }
 
@@ -310,7 +325,7 @@ bool DCompBackdrop::initialize(
     }
 
     if (impl_->tryInitWinRtComposition(style)) {
-        impl_->tier = (style.tier == BackdropTier::DirectComposition && impl_->hasHostBackdrop)
+        impl_->tier = (style.tier == BackdropTier::DirectComposition && impl_->hasHostBackdrop && impl_->blurEffectActive)
             ? BackdropTier::DirectComposition
             : (style.tier == BackdropTier::HighContrastSolid
                 ? BackdropTier::HighContrastSolid
@@ -325,6 +340,7 @@ bool DCompBackdrop::initialize(
         }
     }
     closeAndResetWinRt(impl_->foregroundSurface);
+    closeAndResetWinRt(impl_->backdropEffectFactory);
     closeAndResetWinRt(impl_->hostBackdropBrush);
     closeAndResetWinRt(impl_->foregroundVisual);
     closeAndResetWinRt(impl_->backdropVisual);
@@ -366,6 +382,7 @@ void DCompBackdrop::shutdown() noexcept {
         }
     }
     closeAndResetWinRt(impl_->foregroundSurface);
+    closeAndResetWinRt(impl_->backdropEffectFactory);
     closeAndResetWinRt(impl_->hostBackdropBrush);
     closeAndResetWinRt(impl_->foregroundVisual);
     closeAndResetWinRt(impl_->backdropVisual);
@@ -375,6 +392,9 @@ void DCompBackdrop::shutdown() noexcept {
     impl_->swapChain.Reset();
     impl_->usingWinRtComposition = false;
     impl_->hasHostBackdrop = false;
+    impl_->blurEffectActive = false;
+    impl_->lastBlurHr = S_OK;
+    impl_->lastBlurFailedStep = nullptr;
     impl_->tier = BackdropTier::HighContrastSolid;
     impl_->currentBlurDip = -1.0f;
     impl_->currentBlurDpi = -1.0f;
@@ -444,7 +464,7 @@ void DCompBackdrop::updateStyle(const GlassSurfaceStyle& style, float dpiScale) 
     }
     impl_->updateWinRtBackdropBrush(style);
     setOpacity(style.surfaceOpacity);
-    impl_->tier = (style.tier == BackdropTier::DirectComposition && impl_->hasHostBackdrop)
+    impl_->tier = (style.tier == BackdropTier::DirectComposition && impl_->hasHostBackdrop && impl_->blurEffectActive)
         ? BackdropTier::DirectComposition
         : (style.tier == BackdropTier::HighContrastSolid
             ? BackdropTier::HighContrastSolid
@@ -470,7 +490,36 @@ BackdropTier DCompBackdrop::activeTier() const noexcept {
 }
 bool DCompBackdrop::isUsingHostBackdrop() const noexcept {
     return impl_ && impl_->usingWinRtComposition && impl_->hasHostBackdrop
-        && impl_->tier == BackdropTier::DirectComposition;
+        && impl_->blurEffectActive && impl_->tier == BackdropTier::DirectComposition;
+}
+bool DCompBackdrop::hasActiveBlurEffect() const noexcept {
+    return impl_ && impl_->usingWinRtComposition && impl_->hasHostBackdrop && impl_->blurEffectActive;
+}
+std::string DCompBackdrop::backdropDiagnostic() const {
+    if (!impl_) {
+        return "uninitialized";
+    }
+    int loadStatusInt = -1;
+    HRESULT extHr = S_OK;
+    if (impl_->backdropEffectFactory) {
+        WUC::CompositionEffectFactoryLoadStatus st = WUC::CompositionEffectFactoryLoadStatus_Other;
+        (void)impl_->backdropEffectFactory->get_LoadStatus(&st);
+        (void)impl_->backdropEffectFactory->get_ExtendedError(&extHr);
+        loadStatusInt = static_cast<int>(st);
+    }
+    char buf[200]{};
+    std::snprintf(
+        buf,
+        sizeof(buf),
+        "winrt=%d host=%d blur=%d loadStatus=%d extHr=0x%08X step=%s hr=0x%08X",
+        impl_->usingWinRtComposition ? 1 : 0,
+        impl_->hasHostBackdrop ? 1 : 0,
+        impl_->blurEffectActive ? 1 : 0,
+        loadStatusInt,
+        static_cast<unsigned>(extHr),
+        impl_->lastBlurFailedStep != nullptr ? impl_->lastBlurFailedStep : "none",
+        static_cast<unsigned>(impl_->lastBlurHr));
+    return std::string(buf);
 }
 bool DCompBackdrop::handlesOpacityInCompositor() const noexcept {
     return impl_ && impl_->usingWinRtComposition && impl_->rootVisual != nullptr;

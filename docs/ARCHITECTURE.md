@@ -20,7 +20,7 @@
 ```
 
 **关键架构决定**：
-- **共享单 GPU 设备池（`D2DDeviceHub`）**：全进程默认启用硬件 `ID3D11Device`（保留 `--warp` / 硬件失败自动回退 `D3D_DRIVER_TYPE_WARP`）并维护 **1 套** `ID2D1Device` + `IDCompositionDesktopDevice` + `IDWriteFactory`，10+ 浮窗共享复用，单窗增量仅 ~1–1.5 MB。
+- **共享单 GPU 设备池（`D2DDeviceHub`）**：全进程维护 **1 套** `ID3D11Device` + `ID2D1Device` + `IDCompositionDesktopDevice` + `IDWriteFactory`，默认以轻量 WARP 绘静态前景交换链规避 ~60 MiB 显卡 UMD 堆开销（保留 `--hw-d3d` 选项），同时由 DWM 硬件 GPU 承担 `HostBackdropBrush` 实时模糊与 60–240Hz 拖动，10+ 浮窗单窗增量仅 ~1 MB。
 - **低爆炸半径（单一变化轴 + 依赖反转）**：`gn_ui_kit` 与 4 个业务 UI 模块均为 100% 纯标准 C++20（零 Win32/D2D 依赖，通过纯数据 `UiDrawList` 描述视觉），由薄宿主 `ui/shell/glass_style_adapter` 桥接至 `gn_glass_gfx`（`GlassNoteWindow` / `ITextSurface`）。改配色只动 `ui/kit`、改存储/扩 `.md` 只动 `src/storage`、改 HLSL/模糊只动 `platform/glass_gfx`、新增 V2 面板只需新增隔离模块并在 `ui/shell` 装配。
 - **纯逻辑下沉与零等待测试接缝（Seams）**：`DockStateMachine`、`PreferencesBus` 与 `DebouncedSaver` 通过 `IClock`（测试注入 `FakeClock`）、`IFileOps`（故障注入）和纯数据 `DisplayLayout` 解耦系统时钟/磁盘/多屏 API，实现微秒级、零抖动 T1 确定性单测；UI 层将布局/命中树与 `HWND` 宿主分离，支持 T2 `WARP` 离屏并发测试。
 - **懒构建与确定回收**：归档箱/设置窗打开时懒建、关闭即释放图形表面；便签贴边收起为 `7px` 胶囊后收缩大尺寸绘制表面。
@@ -29,7 +29,7 @@
 
 无边框浮窗使用 `WS_EX_NOREDIRECTIONBITMAP` 避免 GDI 双缓冲开销，按 4 层硬件合成：
 
-1. **L0 实时折射基底（`Windows.UI.Composition`）**：`HostBackdropBrush` → `SaturationEffect` → `GaussianBlurEffect` → `CompositionPathGeometry`（真 **G2 连续 Apple Squircle** 裁切）+ 柔滑外投影。**失焦状态仍保持实时模糊**；暴露 `hasActiveBlurEffect()` 严格校验，禁止未模糊原始 `hostBrush` 静默伪装成功。
+1. **L0 实时折射基底（`Windows.UI.Composition`）**：`HostBackdropBrush` → Rec.709 `ColorMatrixEffect`（鲜活度微提亮，突破 D2D `Saturation` ≤1.0 限制）→ `GaussianBlurEffect` → `CompositionPathGeometry`（真 **G2 连续 Apple Squircle** 裁切）+ 柔滑外投影。**失焦状态仍保持实时模糊**；暴露 `hasActiveBlurEffect()` 严格校验，禁止未模糊原始 `hostBrush` 静默伪装成功。
 2. **L1 自适应亮度安全底纱**：叠加低饱和莫兰迪色纱并维持可读性底线（任意桌面上正文 WCAG `≥ 4.5:1`）。
 3. **L2 Direct2D + 编译期 HLSL 光学层**：物理 1px 定向菲涅尔内高光、外轮廓发丝边、光标掠过微光泽（移开即停绘，空闲 0 FPS）与微磨砂噪点。
 4. **L3 排版、交互待办与编辑层**：DirectWrite + Win11 原生 `MSFTEDIT.DLL`（`ITextServices2::TxDrawD2D`，统一多 DPI 坐标系经 `ITextSurface` 隔离），直绘透明玻璃层并承载中文 IME、Emoji、撤销/剪贴板、左侧交互复选框沟槽与细长玻璃滚动条。

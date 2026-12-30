@@ -30,10 +30,11 @@ struct WindowlessRichEdit::Impl {
     std::unique_ptr<platform::win32::ScopedOleInit> oleInit;
     detail::RichEditTextHost host;
 
-    // Cached D2D caret brush (avoids per-frame COM allocation).
+    // Cached D2D brushes (avoid per-frame COM allocation).
     ID2D1DeviceContext* cachedBrushCtx = nullptr;
     RgbaF cachedBrushColor{-1.0f, -1.0f, -1.0f, -1.0f};
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> cachedCaretBrush;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> cachedScrollBrush;
 };
 
 WindowlessRichEdit::WindowlessRichEdit() : impl_(std::make_unique<Impl>()) {}
@@ -53,6 +54,7 @@ bool WindowlessRichEdit::initialize(HWND hostHwnd, std::string& error) {
 
     auto& h = impl_->host;
     h.hostHwnd = hostHwnd;
+    h.dcDpi = detail::queryHostDcDpi(hostHwnd);
     HRESULT hr = exp.createTextServices(nullptr, &h, h.textServicesUnknown.GetAddressOf());
     if (FAILED(hr) || !h.textServicesUnknown) {
         error = "CreateTextServices failed";
@@ -114,6 +116,7 @@ void WindowlessRichEdit::shutdown() noexcept {
 void WindowlessRichEdit::invalidateDeviceResources() noexcept {
     if (impl_) {
         impl_->cachedCaretBrush.Reset();
+        impl_->cachedScrollBrush.Reset();
         impl_->cachedBrushCtx = nullptr;
         impl_->cachedBrushColor = {-1.0f, -1.0f, -1.0f, -1.0f};
     }
@@ -205,12 +208,18 @@ void WindowlessRichEdit::setLayoutRectDip(
     auto& h = impl_->host;
     const float safeDpi = std::clamp(dpiScale, 0.5f, 5.0f);
     h.dpiScale = safeDpi;
+    h.dcDpi = detail::queryHostDcDpi(h.hostHwnd);
     h.clientRectPx.left = static_cast<LONG>(std::lround(xDip * safeDpi));
     h.clientRectPx.top = static_cast<LONG>(std::lround(yDip * safeDpi));
     h.clientRectPx.right = static_cast<LONG>(std::lround((xDip + std::max(1.0f, widthDip)) * safeDpi));
     h.clientRectPx.bottom = static_cast<LONG>(std::lround((yDip + std::max(1.0f, heightDip)) * safeDpi));
 
     if (isInitialized()) {
+        // Keep font metrics matched to the window's per-monitor DPI even when monitor DPI != system DC DPI.
+        const WPARAM zoomNum = static_cast<WPARAM>(std::max<long>(48, std::lround(96.0f * safeDpi)));
+        const LPARAM zoomDen = static_cast<LPARAM>(std::max<long>(48, std::lround(h.dcDpi)));
+        LRESULT unused = 0;
+        h.textServices->TxSendMessage(EM_SETZOOM, zoomNum, zoomDen, &unused);
         h.textServices->OnTxPropertyBitsChange(
             TXTBIT_CLIENTRECTCHANGE | TXTBIT_EXTENTCHANGE,
             TXTBIT_CLIENTRECTCHANGE | TXTBIT_EXTENTCHANGE);
@@ -339,7 +348,8 @@ void WindowlessRichEdit::onFocusChanged(bool focused) {
     h.triggerInvalidate();
 }
 
-bool WindowlessRichEdit::drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAccentColor) {
+bool WindowlessRichEdit::drawD2D(
+    ID2D1DeviceContext* d2dContext, RgbaF caretAccentColor, bool emphasizeScrollbar) {
     if (!isInitialized() || d2dContext == nullptr) {
         return false;
     }
@@ -351,7 +361,11 @@ bool WindowlessRichEdit::drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAcce
     FLOAT prevDpiY = 96.0f;
     d2dContext->GetDpi(&prevDpiX, &prevDpiY);
 
-    d2dContext->SetDpi(96.0f, 96.0f);
+    // MSFTEDIT's TxDrawD2D scales lprcBounds by (dcDpi / 96); matching d2dContext DPI to dcDpi
+    // aligns glyphs, wrapping width, hit-testing, and caret 1:1 across mixed-DPI monitors.
+    const float renderDpi = std::clamp(h.dcDpi, 48.0f, 480.0f);
+    const float pxToRenderDip = 96.0f / renderDpi;
+    d2dContext->SetDpi(renderDpi, renderDpi);
     d2dContext->SetTransform(D2D1::Matrix3x2F::Identity());
 
     const RECTL bounds{
@@ -363,10 +377,10 @@ bool WindowlessRichEdit::drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAcce
     RECT update = h.clientRectPx;
 
     const D2D1_RECT_F clipRect = D2D1::RectF(
-        static_cast<float>(bounds.left),
-        static_cast<float>(bounds.top),
-        static_cast<float>(bounds.right),
-        static_cast<float>(bounds.bottom));
+        static_cast<float>(bounds.left) * pxToRenderDip,
+        static_cast<float>(bounds.top) * pxToRenderDip,
+        static_cast<float>(bounds.right) * pxToRenderDip,
+        static_cast<float>(bounds.bottom) * pxToRenderDip);
     d2dContext->PushAxisAlignedClip(clipRect, D2D1_ANTIALIAS_MODE_ALIASED);
 
     const HRESULT hr = h.textServices->TxDrawD2D(d2dContext, &bounds, &update, TXTVIEW_ACTIVE);
@@ -385,13 +399,12 @@ bool WindowlessRichEdit::drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAcce
             }
         }
         if (impl_->cachedCaretBrush) {
-            const float caretW = std::max(1.5f, 1.5f * h.dpiScale);
+            const float caretX = static_cast<float>(h.caretX) * pxToRenderDip;
+            const float caretY = static_cast<float>(h.caretY) * pxToRenderDip;
+            const float caretH = static_cast<float>(h.caretHeight) * pxToRenderDip;
+            const float caretW = std::max(1.5f, 1.5f * h.dpiScale) * pxToRenderDip;
             const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
-                D2D1::RectF(
-                    static_cast<float>(h.caretX),
-                    static_cast<float>(h.caretY),
-                    static_cast<float>(h.caretX) + caretW,
-                    static_cast<float>(h.caretY + h.caretHeight)),
+                D2D1::RectF(caretX, caretY, caretX + caretW, caretY + caretH),
                 caretW * 0.5f,
                 caretW * 0.5f);
             d2dContext->FillRoundedRectangle(rr, impl_->cachedCaretBrush.Get());
@@ -399,9 +412,90 @@ bool WindowlessRichEdit::drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAcce
     }
 
     d2dContext->PopAxisAlignedClip();
+
+    // Sleek auto-hiding Liquid Glass vertical scrollbar + top-scroll cue when content overflows.
+    LONG sMin = 0, sMax = 0, sPos = 0, sPage = 0;
+    BOOL sEnabled = FALSE;
+    if (SUCCEEDED(h.textServices->TxGetVScroll(&sMin, &sMax, &sPos, &sPage, &sEnabled))) {
+        h.vScrollMin = sMin;
+        h.vScrollMax = sMax;
+        h.vScrollPos = sPos;
+        h.vScrollPage = sPage;
+        h.vScrollVisible = (sEnabled != FALSE);
+        const LONG totalSpan = sMax - sMin;
+        if (sEnabled && totalSpan > sPage && sPage > 0) {
+            const float trackTop = static_cast<float>(bounds.top) * pxToRenderDip + 2.0f * h.dpiScale * pxToRenderDip;
+            const float trackBottom = static_cast<float>(bounds.bottom) * pxToRenderDip - 2.0f * h.dpiScale * pxToRenderDip;
+            const float trackH = std::max(12.0f, trackBottom - trackTop);
+            const float thumbFrac = std::clamp(
+                static_cast<float>(sPage) / static_cast<float>(totalSpan), 0.14f, 1.0f);
+            const float thumbH = std::max(18.0f * h.dpiScale * pxToRenderDip, trackH * thumbFrac);
+            const float scrollMaxPos = static_cast<float>(std::max<LONG>(1, totalSpan - sPage));
+            const float posFrac = std::clamp(static_cast<float>(sPos - sMin) / scrollMaxPos, 0.0f, 1.0f);
+            const float thumbY = trackTop + (trackH - thumbH) * posFrac;
+            const float thumbW = (emphasizeScrollbar ? 4.0f : 2.5f) * h.dpiScale * pxToRenderDip;
+            const float thumbRight = static_cast<float>(bounds.right) * pxToRenderDip + 6.0f * h.dpiScale * pxToRenderDip;
+            const float scrollAlpha = emphasizeScrollbar ? 0.36f : (sPos > sMin ? 0.22f : 0.12f);
+
+            const float textLum = 0.299f * static_cast<float>(GetRValue(h.textColorRef)) / 255.0f
+                + 0.587f * static_cast<float>(GetGValue(h.textColorRef)) / 255.0f
+                + 0.114f * static_cast<float>(GetBValue(h.textColorRef)) / 255.0f;
+            const float ink = textLum > 0.5f ? 1.0f : 0.08f;
+            if (!impl_->cachedScrollBrush || impl_->cachedBrushCtx != d2dContext) {
+                impl_->cachedScrollBrush.Reset();
+                (void)d2dContext->CreateSolidColorBrush(
+                    D2D1::ColorF(ink, ink, ink, scrollAlpha), impl_->cachedScrollBrush.GetAddressOf());
+            }
+            if (impl_->cachedScrollBrush) {
+                impl_->cachedScrollBrush->SetColor(D2D1::ColorF(ink, ink, ink, scrollAlpha));
+                const D2D1_ROUNDED_RECT thumbRr = D2D1::RoundedRect(
+                    D2D1::RectF(thumbRight - thumbW, thumbY, thumbRight, thumbY + thumbH),
+                    thumbW * 0.5f,
+                    thumbW * 0.5f);
+                d2dContext->FillRoundedRectangle(thumbRr, impl_->cachedScrollBrush.Get());
+                if (sPos > sMin) {
+                    impl_->cachedScrollBrush->SetColor(D2D1::ColorF(
+                        caretAccentColor.r, caretAccentColor.g, caretAccentColor.b, 0.30f));
+                    const float lineY = static_cast<float>(bounds.top) * pxToRenderDip;
+                    d2dContext->FillRectangle(
+                        D2D1::RectF(
+                            static_cast<float>(bounds.left) * pxToRenderDip,
+                            lineY,
+                            static_cast<float>(bounds.right) * pxToRenderDip,
+                            lineY + 1.5f * h.dpiScale * pxToRenderDip),
+                        impl_->cachedScrollBrush.Get());
+                }
+            }
+        }
+    }
+
     d2dContext->SetDpi(prevDpiX, prevDpiY);
     d2dContext->SetTransform(prevTransform);
     return SUCCEEDED(hr);
+}
+
+bool WindowlessRichEdit::hasVerticalOverflow() const noexcept {
+    if (!isInitialized()) {
+        return false;
+    }
+    LONG sMin = 0, sMax = 0, sPos = 0, sPage = 0;
+    BOOL sEnabled = FALSE;
+    if (SUCCEEDED(impl_->host.textServices->TxGetVScroll(&sMin, &sMax, &sPos, &sPage, &sEnabled))) {
+        return sEnabled && sPage > 0 && (sMax - sMin) > sPage;
+    }
+    return false;
+}
+
+int32_t WindowlessRichEdit::verticalScrollPos() const noexcept {
+    if (!isInitialized()) {
+        return 0;
+    }
+    LONG sMin = 0, sMax = 0, sPos = 0, sPage = 0;
+    BOOL sEnabled = FALSE;
+    if (SUCCEEDED(impl_->host.textServices->TxGetVScroll(&sMin, &sMax, &sPos, &sPage, &sEnabled))) {
+        return static_cast<int32_t>(sPos);
+    }
+    return 0;
 }
 
 uint32_t WindowlessRichEdit::activeTimerCount() const noexcept {

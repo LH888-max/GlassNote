@@ -40,6 +40,8 @@ constexpr uint32_t kHotkeyIdToggleShow = 2u;
 struct LaunchOptions {
     bool profileStartup = false;
     bool exitAfterFirstFrame = false;
+    // Keep WARP default for the tiny static swapchain (~6.6 MiB vs ~67 MiB with GPU UMD);
+    // DWM still runs HostBackdropBrush blur + saturation 100% on the hardware GPU.
     bool preferHardwareD3D = false;
     bool forceSolidTier3 = false;
     bool silentStart = false;
@@ -55,6 +57,8 @@ LaunchOptions parseArgs(int argc, char** argv) {
             opts.exitAfterFirstFrame = true;
         } else if (arg == "--hw-d3d") {
             opts.preferHardwareD3D = true;
+        } else if (arg == "--warp") {
+            opts.preferHardwareD3D = false;
         } else if (arg == "--solid") {
             opts.forceSolidTier3 = true;
         } else if (arg == "--silent" || arg == "--minimized") {
@@ -345,7 +349,8 @@ int main(int argc, char** argv) {
             std::printf(
                 "%s\n"
                 "metrics: private_mib=%.2f working_set_mib=%.2f gdi=%u user=%u handles=%u "
-                "frame_ms=%.3f timers=%u tier=%s host_backdrop=%d dpi=%.2f windows=%zu\n",
+                "frame_ms=%.3f timers=%u tier=%s host_backdrop=%d blur_active=%d d3d_hw=%d "
+                "dpi=%.2f windows=%zu backdrop_diag=%s\n",
                 profiler.formatSummary().c_str(),
                 metrics.privateMiB(),
                 metrics.workingSetMiB(),
@@ -356,8 +361,11 @@ int main(int argc, char** argv) {
                 win.activeTimerCount(),
                 tierName(win.activeTier()),
                 win.isUsingHostBackdrop() ? 1 : 0,
+                win.hasActiveBlurEffect() ? 1 : 0,
+                deviceHub.isWarp() ? 0 : 1,
                 win.dpiScale(),
-                hosts.size());
+                hosts.size(),
+                win.backdropDiagnostic().c_str());
             std::fflush(stdout);
         }
         if (opts.exitAfterFirstFrame) {

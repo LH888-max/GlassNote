@@ -35,9 +35,9 @@ void GlassNoteWindow::Impl::updateRichEditLayout() {
     const float wDip = static_cast<float>(widthPx) / dpiScale;
     const float hDip = static_cast<float>(heightPx) / dpiScale;
     const float pad = config.contentPaddingDip;
-    const float top = config.topDragHeightDip + 4.0f;
+    const float top = config.topDragHeightDip + 8.0f;
     richEdit.setLayoutRectDip(
-        pad, top, std::max(16.0f, wDip - pad * 2.0f), std::max(16.0f, hDip - top - pad), dpiScale);
+        pad, top, std::max(16.0f, wDip - pad * 2.0f - 4.0f), std::max(16.0f, hDip - top - pad), dpiScale);
 }
 
 void GlassNoteWindow::Impl::setFocused(bool nextFocused) {
@@ -99,7 +99,7 @@ void GlassNoteWindow::Impl::renderFrame() {
     hub->internalImpl()->drawGlassSurface(rtv, frame);
     d2d->BeginDraw();
     if (editorVisible && config.enableRichEdit) {
-        richEdit.drawD2D(d2d, style.accent);
+        richEdit.drawD2D(d2d, style.accent, hovering || focused);
     }
     if (!overlayList.empty()) {
         overlayRenderer.draw(
@@ -461,6 +461,10 @@ BackdropTier GlassNoteWindow::activeTier() const noexcept {
     return impl_ ? impl_->backdrop.activeTier() : BackdropTier::HighContrastSolid;
 }
 bool GlassNoteWindow::isUsingHostBackdrop() const noexcept { return impl_ && impl_->backdrop.isUsingHostBackdrop(); }
+bool GlassNoteWindow::hasActiveBlurEffect() const noexcept { return impl_ && impl_->backdrop.hasActiveBlurEffect(); }
+std::string GlassNoteWindow::backdropDiagnostic() const {
+    return impl_ ? impl_->backdrop.backdropDiagnostic() : std::string("uninitialized");
+}
 double GlassNoteWindow::lastFrameDurationMs() const noexcept { return impl_ ? impl_->lastFrameMs : 0.0; }
 uint64_t GlassNoteWindow::renderedFrameCount() const noexcept { return impl_ ? impl_->renderedFrameCount : 0u; }
 uint32_t GlassNoteWindow::activeTimerCount() const noexcept {

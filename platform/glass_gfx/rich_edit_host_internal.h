@@ -43,6 +43,7 @@ struct MsftEditExports {
 [[nodiscard]] std::wstring utf8ToWide(std::string_view utf8);
 [[nodiscard]] std::string wideToUtf8(std::wstring_view wide);
 [[nodiscard]] COLORREF rgbaToColorRef(RgbaF c) noexcept;
+[[nodiscard]] float queryHostDcDpi(HWND hostHwnd) noexcept;
 
 struct RichEditTextHost final : public ITextHost2 {
     std::atomic<ULONG> refCount{1};
@@ -50,8 +51,9 @@ struct RichEditTextHost final : public ITextHost2 {
     Microsoft::WRL::ComPtr<IUnknown> textServicesUnknown;
     Microsoft::WRL::ComPtr<ITextServices2> textServices;
 
-    RECT clientRectPx{14, 34, 306, 346};
+    RECT clientRectPx{14, 42, 306, 346};
     float dpiScale = 1.0f;
+    float dcDpi = 96.0f;
     CHARFORMAT2W charFormat{};
     PARAFORMAT2 paraFormat{};
     COLORREF textColorRef = RGB(29, 29, 31);
@@ -69,6 +71,12 @@ struct RichEditTextHost final : public ITextHost2 {
     int32_t caretX = 0;
     int32_t caretY = 0;
     int32_t caretHeight = 18;
+
+    bool vScrollVisible = false;
+    LONG vScrollMin = 0;
+    LONG vScrollMax = 0;
+    LONG vScrollPos = 0;
+    LONG vScrollPage = 0;
 
     std::vector<UINT> activeTimers;
     std::function<void(std::string_view)> onTextChanged;

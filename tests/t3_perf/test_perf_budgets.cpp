@@ -293,6 +293,7 @@ TEST_CASE("T3 cold start, 1-window private memory, binary size, and 0 idle timer
         const auto user = parseDoubleMetric(run.stdoutText, "user=");
         const auto handles = parseDoubleMetric(run.stdoutText, "handles=");
         const auto hostBackdrop = parseDoubleMetric(run.stdoutText, "host_backdrop=");
+        const auto blurActive = parseDoubleMetric(run.stdoutText, "blur_active=");
         const auto tier = parseTokenMetric(run.stdoutText, "tier=");
 
         REQUIRE(startupMs.has_value());
@@ -303,14 +304,15 @@ TEST_CASE("T3 cold start, 1-window private memory, binary size, and 0 idle timer
         REQUIRE(gdi.has_value());
         REQUIRE(user.has_value());
         REQUIRE(handles.has_value());
+        REQUIRE(blurActive.has_value());
         REQUIRE(tier.has_value());
 
         std::printf(
             "[T3-PERF] cold_start: total=%.0f ms, 1win_private=%.2f MiB, cold_frame=%.3f ms, "
-            "timers=%.0f, gdi=%.0f, user=%.0f, handles=%.0f, tier=%s, host_backdrop=%.0f\n",
+            "timers=%.0f, gdi=%.0f, user=%.0f, handles=%.0f, tier=%s, host_backdrop=%.0f, blur_active=%.0f\n",
             *startupMs, *privateMiB, *frameMs, *timers,
             *gdi, *user, *handles,
-            tier->c_str(), hostBackdrop.value_or(-1.0));
+            tier->c_str(), hostBackdrop.value_or(-1.0), *blurActive);
         std::fflush(stdout);
 
         CHECK(*startupMs > 0.0);
@@ -324,6 +326,9 @@ TEST_CASE("T3 cold start, 1-window private memory, binary size, and 0 idle timer
         CHECK(*user > 0.0);
         CHECK(*handles > 0.0);
         CHECK(*tier != "Unknown");
+        if (hostBackdrop.value_or(0.0) > 0.5) {
+            CHECK(*blurActive == 1.0);
+        }
     }
 
     // 2. Tier 3 HighContrastSolid (--solid) fallback cold start verification
@@ -625,4 +630,137 @@ TEST_CASE("T3 10-window shared-device private memory budget (< 25 MiB)", "[t3_pe
     windows.clear();
     gfx::GlassEventLoop::pumpPendingMessages();
     hub.shutdown();
+}
+
+namespace {
+
+LRESULT CALLBACK checkerBgWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps{};
+        HDC hdc = ::BeginPaint(hwnd, &ps);
+        RECT rc{};
+        ::GetClientRect(hwnd, &rc);
+        HBRUSH whiteBr = static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH));
+        HBRUSH blackBr = static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH));
+        for (int y = 0; y < rc.bottom; y += 8) {
+            for (int x = 0; x < rc.right; x += 8) {
+                RECT cell{x, y, x + 8, y + 8};
+                ::FillRect(hdc, &cell, (((x / 8) + (y / 8)) % 2 == 0) ? whiteBr : blackBr);
+            }
+        }
+        ::EndPaint(hwnd, &ps);
+        return 0;
+    }
+    return ::DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+[[nodiscard]] double measureScreenRectEdgeMeanAbsDiff(int x, int y, int w, int h) {
+    HDC screenDc = ::GetDC(nullptr);
+    if (screenDc == nullptr) return -1.0;
+    HDC memDc = ::CreateCompatibleDC(screenDc);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP dib = ::CreateDIBSection(memDc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ oldObj = ::SelectObject(memDc, dib);
+    ::BitBlt(memDc, 0, 0, w, h, screenDc, x, y, SRCCOPY | CAPTUREBLT);
+
+    double sumDiff = 0.0;
+    size_t count = 0;
+    const auto* px = static_cast<const uint8_t*>(bits);
+    if (px != nullptr) {
+        for (int r = 0; r < h; ++r) {
+            for (int c = 1; c < w; ++c) {
+                const size_t i0 = (static_cast<size_t>(r) * static_cast<size_t>(w) + static_cast<size_t>(c - 1)) * 4u;
+                const size_t i1 = i0 + 4u;
+                const double l0 = 0.114 * px[i0] + 0.587 * px[i0 + 1] + 0.299 * px[i0 + 2];
+                const double l1 = 0.114 * px[i1] + 0.587 * px[i1 + 1] + 0.299 * px[i1 + 2];
+                sumDiff += std::abs(l1 - l0);
+                ++count;
+            }
+        }
+    }
+    ::SelectObject(memDc, oldObj);
+    ::DeleteObject(dib);
+    ::DeleteDC(memDc);
+    ::ReleaseDC(nullptr, screenDc);
+    return count > 0 ? (sumDiff / static_cast<double>(count)) : -1.0;
+}
+
+} // namespace
+
+TEST_CASE("T3 live desktop blur variance confirms real HostBackdropBrush blur", "[t3_perf][live_blur]") {
+    (void)::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    static const bool bgRegistered = []() {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = &checkerBgWndProc;
+        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"GlassNoteT3CheckerBg";
+        return ::RegisterClassExW(&wc) != 0 || ::GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
+    }();
+    REQUIRE(bgRegistered);
+
+    const int originX = 160;
+    const int originY = 160;
+    HWND bgHwnd = ::CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        L"GlassNoteT3CheckerBg", L"CheckerBg",
+        WS_POPUP | WS_VISIBLE,
+        originX, originY, 440, 320,
+        nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(bgHwnd != nullptr);
+    ::ShowWindow(bgHwnd, SW_SHOWNOACTIVATE);
+    ::UpdateWindow(bgHwnd);
+
+    gfx::D2DDeviceHub hub;
+    std::string err;
+    REQUIRE(hub.initialize({false, false}, err));
+
+    const auto tokens = ui::kit::defaultThemeTokens(true);
+    auto style = shell::makeGlassSurfaceStyle(
+        tokens, domain::NoteTint::Frost, gfx::BackdropTier::DirectComposition, 0.94f);
+
+    gfx::GlassWindowConfig cfg{};
+    cfg.windowTitle = "GlassNote Blur Verify";
+    cfg.initialPhysicalBounds = {originX + 40, originY + 40, 300, 220};
+    cfg.alwaysOnTop = true;
+    cfg.enableRichEdit = true;
+    cfg.showInTaskbar = false;
+
+    gfx::GlassNoteWindow win;
+    REQUIRE(win.create(hub, cfg, style, {}, err));
+    win.show(false);
+    win.paintNow();
+    ::Sleep(250);
+    gfx::GlassEventLoop::pumpPendingMessages();
+    win.paintNow();
+    ::Sleep(150);
+    gfx::GlassEventLoop::pumpPendingMessages();
+
+    // Sample exposed checkerboard strip on right edge vs interior of GlassNote window
+    const double rawEdge = measureScreenRectEdgeMeanAbsDiff(originX + 356, originY + 60, 64, 140);
+    const double glassEdge = measureScreenRectEdgeMeanAbsDiff(originX + 100, originY + 90, 140, 120);
+    const double ratio = (rawEdge > 1e-3) ? (glassEdge / rawEdge) : 1.0;
+
+    std::printf(
+        "[T3-BLUR] host_backdrop=%d blur_active=%d diag=%s | raw_edge=%.2f glass_edge=%.2f ratio=%.3f\n",
+        win.isUsingHostBackdrop() ? 1 : 0,
+        win.hasActiveBlurEffect() ? 1 : 0,
+        win.backdropDiagnostic().c_str(),
+        rawEdge, glassEdge, ratio);
+    std::fflush(stdout);
+
+    win.destroy();
+    ::DestroyWindow(bgHwnd);
+    gfx::GlassEventLoop::pumpPendingMessages();
+    hub.shutdown();
+
+    CHECK(rawEdge > 15.0);
+    CHECK(glassEdge < rawEdge * 0.25);
 }

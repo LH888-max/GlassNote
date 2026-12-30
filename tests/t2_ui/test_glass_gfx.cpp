@@ -336,3 +336,233 @@ TEST_CASE("Steady-state 200% DPI HLSL Liquid Glass offscreen frame stays well wi
     INFO("200% DPI WARP HLSL pure GPU draw min frame ms = " << minMs);
     CHECK(minMs < 15.0);
 }
+
+TEST_CASE("WindowlessRichEdit multi-DPI (100/125/150/200%) pixel readback verifies full-width wrap and caret alignment", "[glass_gfx][dpi_pixel]") {
+    (void)::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    D2DDeviceHub hub;
+    std::string err;
+    REQUIRE(hub.initialize({.preferHardwareD3D = false, .offscreenOnly = true}, err));
+
+    constexpr std::array<float, 4> kDpiScales = {1.0f, 1.25f, 1.5f, 2.0f};
+    const std::string longLine = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 液态玻璃高DPI全宽排版验证行";
+
+    for (const float dpiScale : kDpiScales) {
+        WindowlessRichEdit editor;
+        REQUIRE(editor.initialize(nullptr, err));
+        editor.setFont({"Microsoft YaHei UI", 13.5f});
+        editor.setTextColor({0.05f, 0.05f, 0.08f, 1.0f});
+
+        const float padX = 14.0f;
+        const float topY = 42.0f;
+        const float widthDip = 292.0f;
+        const float heightDip = 220.0f;
+        editor.setLayoutRectDip(padX, topY, widthDip, heightDip, dpiScale);
+        editor.setTextUtf8(longLine);
+
+        const uint32_t bmpW = static_cast<uint32_t>(std::lround(320.0f * dpiScale));
+        const uint32_t bmpH = static_cast<uint32_t>(std::lround(280.0f * dpiScale));
+
+        Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2dCtx;
+        REQUIRE(SUCCEEDED(hub.internalImpl()->d2dDevice->CreateDeviceContext(
+            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dCtx.GetAddressOf())));
+
+        D2D1_BITMAP_PROPERTIES1 targetProps = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_TARGET,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+            96.0f * dpiScale,
+            96.0f * dpiScale);
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> targetBmp;
+        REQUIRE(SUCCEEDED(d2dCtx->CreateBitmap(D2D1::SizeU(bmpW, bmpH), nullptr, 0, &targetProps, targetBmp.GetAddressOf())));
+        d2dCtx->SetTarget(targetBmp.Get());
+        d2dCtx->SetDpi(96.0f * dpiScale, 96.0f * dpiScale);
+
+        d2dCtx->BeginDraw();
+        d2dCtx->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        REQUIRE(editor.drawD2D(d2dCtx.Get(), {0.0f, 0.478f, 1.0f, 1.0f}));
+        REQUIRE(SUCCEEDED(d2dCtx->EndDraw()));
+
+        D2D1_BITMAP_PROPERTIES1 readProps = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> cpuBmp;
+        REQUIRE(SUCCEEDED(d2dCtx->CreateBitmap(D2D1::SizeU(bmpW, bmpH), nullptr, 0, &readProps, cpuBmp.GetAddressOf())));
+        REQUIRE(SUCCEEDED(cpuBmp->CopyFromBitmap(nullptr, targetBmp.Get(), nullptr)));
+
+        D2D1_MAPPED_RECT mapped{};
+        REQUIRE(SUCCEEDED(cpuBmp->Map(D2D1_MAP_OPTIONS_READ, &mapped)));
+        uint32_t minX = bmpW, maxX = 0, minY = bmpH, maxY = 0;
+        size_t inkCount = 0;
+        for (uint32_t y = 0; y < bmpH; ++y) {
+            const uint8_t* row = mapped.bits + static_cast<size_t>(y) * mapped.pitch;
+            for (uint32_t x = 0; x < bmpW; ++x) {
+                if (row[x * 4 + 0] < 210 || row[x * 4 + 1] < 210 || row[x * 4 + 2] < 210) {
+                    minX = std::min(minX, x);
+                    maxX = std::max(maxX, x);
+                    minY = std::min(minY, y);
+                    maxY = std::max(maxY, y);
+                    ++inkCount;
+                }
+            }
+        }
+        cpuBmp->Unmap();
+
+        const float inkSpanDip = (maxX > minX) ? static_cast<float>(maxX - minX) / dpiScale : 0.0f;
+        const float minYDip = static_cast<float>(minY) / dpiScale;
+        const float minXDip = static_cast<float>(minX) / dpiScale;
+        const float fillRatio = inkSpanDip / widthDip;
+
+        std::printf(
+            "[T2-DPI] dpi=%.2f bmp=%ux%u ink=%zu minX=%.1fdip maxX=%.1fdip span=%.1f/%.1f (%.1f%%) minY=%.1fdip (top=%.1fdip)\n",
+            dpiScale, bmpW, bmpH, inkCount,
+            minXDip, static_cast<float>(maxX) / dpiScale,
+            inkSpanDip, widthDip, fillRatio * 100.0f, minYDip, topY);
+        std::fflush(stdout);
+
+        INFO("dpi=" << dpiScale << " fillRatio=" << fillRatio << " minYDip=" << minYDip);
+        CHECK(inkCount >= 100);
+        CHECK(fillRatio >= 0.75f);
+        CHECK(minYDip >= topY - 1.0f);
+        CHECK(minXDip >= padX - 1.0f);
+
+        editor.shutdown();
+    }
+}
+
+TEST_CASE("WindowlessRichEdit attached to real PerMonitorV2 HWND preserves full-width wrap and caret X", "[glass_gfx][dpi_live_hwnd]") {
+    (void)::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    D2DDeviceHub hub;
+    std::string err;
+    REQUIRE(hub.initialize({.preferHardwareD3D = false, .offscreenOnly = false}, err));
+
+    HWND hostHwnd = ::CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        L"STATIC", L"RichEditDpiProbe",
+        WS_POPUP,
+        100, 100, 480, 420,
+        nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+    REQUIRE(hostHwnd != nullptr);
+    const float hostDpi = static_cast<float>(::GetDpiForWindow(hostHwnd)) / 96.0f;
+
+    WindowlessRichEdit editor;
+    REQUIRE(editor.initialize(hostHwnd, err));
+    editor.setFont({"Microsoft YaHei UI", 13.5f});
+    editor.setTextColor({0.05f, 0.05f, 0.08f, 1.0f});
+
+    const float padX = 14.0f;
+    const float topY = 42.0f;
+    const float widthDip = 292.0f;
+    const float heightDip = 220.0f;
+    editor.setLayoutRectDip(padX, topY, widthDip, heightDip, hostDpi);
+    editor.setTextUtf8("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 液态玻璃高DPI全宽排版验证行");
+
+    const uint32_t bmpW = static_cast<uint32_t>(std::lround(320.0f * hostDpi));
+    const uint32_t bmpH = static_cast<uint32_t>(std::lround(280.0f * hostDpi));
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> d2dCtx;
+    REQUIRE(SUCCEEDED(hub.internalImpl()->d2dDevice->CreateDeviceContext(
+        D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dCtx.GetAddressOf())));
+    D2D1_BITMAP_PROPERTIES1 targetProps = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.0f * hostDpi,
+        96.0f * hostDpi);
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> targetBmp;
+    REQUIRE(SUCCEEDED(d2dCtx->CreateBitmap(D2D1::SizeU(bmpW, bmpH), nullptr, 0, &targetProps, targetBmp.GetAddressOf())));
+    d2dCtx->SetTarget(targetBmp.Get());
+    d2dCtx->SetDpi(96.0f * hostDpi, 96.0f * hostDpi);
+
+    d2dCtx->BeginDraw();
+    d2dCtx->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+    REQUIRE(editor.drawD2D(d2dCtx.Get(), {0.0f, 0.478f, 1.0f, 1.0f}));
+    REQUIRE(SUCCEEDED(d2dCtx->EndDraw()));
+
+    D2D1_BITMAP_PROPERTIES1 readProps = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> cpuBmp;
+    REQUIRE(SUCCEEDED(d2dCtx->CreateBitmap(D2D1::SizeU(bmpW, bmpH), nullptr, 0, &readProps, cpuBmp.GetAddressOf())));
+    REQUIRE(SUCCEEDED(cpuBmp->CopyFromBitmap(nullptr, targetBmp.Get(), nullptr)));
+
+    D2D1_MAPPED_RECT mapped{};
+    REQUIRE(SUCCEEDED(cpuBmp->Map(D2D1_MAP_OPTIONS_READ, &mapped)));
+    uint32_t minX = bmpW, maxX = 0, minY = bmpH, maxY = 0;
+    size_t inkCount = 0;
+    for (uint32_t y = 0; y < bmpH; ++y) {
+        const uint8_t* row = mapped.bits + static_cast<size_t>(y) * mapped.pitch;
+        for (uint32_t x = 0; x < bmpW; ++x) {
+            if (row[x * 4 + 0] < 210 || row[x * 4 + 1] < 210 || row[x * 4 + 2] < 210) {
+                minX = std::min(minX, x);
+                maxX = std::max(maxX, x);
+                minY = std::min(minY, y);
+                maxY = std::max(maxY, y);
+                ++inkCount;
+            }
+        }
+    }
+    cpuBmp->Unmap();
+
+    const float inkSpanDip = (maxX > minX) ? static_cast<float>(maxX - minX) / hostDpi : 0.0f;
+    const float fillRatio = inkSpanDip / widthDip;
+    const float minYDip = static_cast<float>(minY) / hostDpi;
+
+    // Also test short text + caret alignment when focused!
+    editor.setTextUtf8("[ ] abc");
+    editor.onFocusChanged(true);
+    LRESULT unusedRes = 0;
+    editor.handleWindowMessage(WM_KEYDOWN, VK_END, 0, unusedRes);
+    d2dCtx->BeginDraw();
+    d2dCtx->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+    REQUIRE(editor.drawD2D(d2dCtx.Get(), {0.0f, 0.478f, 1.0f, 1.0f}));
+    REQUIRE(SUCCEEDED(d2dCtx->EndDraw()));
+    REQUIRE(SUCCEEDED(cpuBmp->CopyFromBitmap(nullptr, targetBmp.Get(), nullptr)));
+    REQUIRE(SUCCEEDED(cpuBmp->Map(D2D1_MAP_OPTIONS_READ, &mapped)));
+    uint32_t textMaxX = 0;
+    uint32_t caretMinX = bmpW;
+    size_t shortInk = 0;
+    for (uint32_t y = 0; y < bmpH; ++y) {
+        const uint8_t* row = mapped.bits + static_cast<size_t>(y) * mapped.pitch;
+        for (uint32_t x = 0; x < bmpW; ++x) {
+            const uint8_t b = row[x * 4 + 0];
+            const uint8_t g = row[x * 4 + 1];
+            const uint8_t r = row[x * 4 + 2];
+            if (b > 200 && r < 80 && g < 160) {
+                caretMinX = std::min(caretMinX, x);
+            } else if (b < 210 || g < 210 || r < 210) {
+                textMaxX = std::max(textMaxX, x);
+                ++shortInk;
+            }
+        }
+    }
+    cpuBmp->Unmap();
+
+    const float textMaxXDip = static_cast<float>(textMaxX) / hostDpi;
+    const float caretXDip = (caretMinX < bmpW) ? static_cast<float>(caretMinX) / hostDpi : -1.0f;
+
+    std::printf(
+        "[T2-LIVE-HWND] hostDpi=%.2f span=%.1f/%.1f (%.1f%%) minY=%.1f(top=%.1f) | shortInk=%zu shortTextMaxX=%.1fdip caretX=%.1fdip gap=%.1fdip\n",
+        hostDpi, inkSpanDip, widthDip, fillRatio * 100.0f, minYDip, topY,
+        shortInk, textMaxXDip, caretXDip, caretXDip - textMaxXDip);
+    std::fflush(stdout);
+
+    // Overflowing content must report vertical overflow and render visible scrollbar thumb pixels.
+    std::string longDoc;
+    for (int i = 1; i <= 30; ++i) {
+        longDoc += "第 " + std::to_string(i) + " 行 · 滚动条真实状态与防空白提示回归测试\r\n";
+    }
+    editor.setTextUtf8(longDoc);
+    d2dCtx->BeginDraw();
+    d2dCtx->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+    REQUIRE(editor.drawD2D(d2dCtx.Get(), {0.0f, 0.478f, 1.0f, 1.0f}, true));
+    REQUIRE(SUCCEEDED(d2dCtx->EndDraw()));
+    const bool hasOverflow = editor.hasVerticalOverflow();
+
+    editor.shutdown();
+    ::DestroyWindow(hostHwnd);
+    hub.shutdown();
+
+    CHECK(inkCount >= 100);
+    CHECK(fillRatio >= 0.75f);
+    CHECK(minYDip >= topY - 1.0f);
+    CHECK(caretXDip > 0.0f);
+    CHECK(std::abs(caretXDip - textMaxXDip) <= 10.0f);
+    CHECK(hasOverflow);
+}

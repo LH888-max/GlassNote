@@ -51,8 +51,11 @@ public:
     // Win32 message forwarding & Direct2D TxDrawD2D rendering
     bool handleWindowMessage(UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& outResult);
     void onFocusChanged(bool focused);
-    bool drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAccentColor);
+    bool drawD2D(ID2D1DeviceContext* d2dContext, RgbaF caretAccentColor, bool emphasizeScrollbar = false);
     void invalidateDeviceResources() noexcept;
+
+    [[nodiscard]] bool hasVerticalOverflow() const noexcept;
+    [[nodiscard]] int32_t verticalScrollPos() const noexcept;
 
     // Exposes exact active OS timer count (must be 0 when unfocused/idle!).
     [[nodiscard]] uint32_t activeTimerCount() const noexcept;
