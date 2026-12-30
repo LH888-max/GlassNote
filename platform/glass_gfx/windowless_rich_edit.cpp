@@ -174,6 +174,7 @@ void WindowlessRichEdit::setFont(const domain::FontSpec& font) {
         LRESULT unused = 0;
         h.textServices->TxSendMessage(
             EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&cf), &unused);
+        h.checklistGeometryDirty = true;
         h.triggerInvalidate();
     }
 }
@@ -238,6 +239,7 @@ void WindowlessRichEdit::setLayoutRectDip(
         h.textServices->OnTxPropertyBitsChange(
             TXTBIT_CLIENTRECTCHANGE | TXTBIT_EXTENTCHANGE,
             TXTBIT_CLIENTRECTCHANGE | TXTBIT_EXTENTCHANGE);
+        h.checklistGeometryDirty = true;
     }
 }
 

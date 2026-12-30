@@ -257,13 +257,19 @@ BOOL RichEditTextHost::TxSetScrollRange(INT fnBar, LONG nMinPos, INT nMaxPos, BO
 }
 BOOL RichEditTextHost::TxSetScrollPos(INT fnBar, INT nPos, BOOL fRedraw) {
     if (fnBar == SB_VERT) {
+        if (vScrollPos != nPos) {
+            checklistGeometryDirty = true;
+        }
         vScrollPos = nPos;
         if (fRedraw) triggerInvalidate();
     }
     return TRUE;
 }
 void RichEditTextHost::TxInvalidateRect(LPCRECT, BOOL) { triggerInvalidate(); }
-void RichEditTextHost::TxViewChange(BOOL) { triggerInvalidate(); }
+void RichEditTextHost::TxViewChange(BOOL) {
+    checklistGeometryDirty = true;
+    triggerInvalidate();
+}
 
 BOOL RichEditTextHost::TxCreateCaret(HBITMAP, INT, INT yHeight) {
     caretCreated = true;
@@ -324,6 +330,7 @@ void RichEditTextHost::TxKillTimer(UINT idTimer) {
 }
 
 void RichEditTextHost::TxScrollWindowEx(INT, INT, LPCRECT, LPCRECT, HRGN, LPRECT, UINT) {
+    checklistGeometryDirty = true;
     triggerInvalidate();
 }
 
@@ -475,9 +482,12 @@ HRESULT RichEditTextHost::TxGetPropertyBits(DWORD dwMask, DWORD* pdwBits) {
 }
 
 HRESULT RichEditTextHost::TxNotify(DWORD iNotify, void*) {
-    if (iNotify == EN_CHANGE && !suppressChangeNotify && onTextChanged && textServices) {
-        const std::string text = serializeMarkdownUtf8();
-        onTextChanged(text);
+    if (iNotify == EN_CHANGE) {
+        checklistGeometryDirty = true;
+        if (!suppressChangeNotify && onTextChanged && textServices) {
+            const std::string text = serializeMarkdownUtf8();
+            onTextChanged(text);
+        }
     }
     return S_OK;
 }

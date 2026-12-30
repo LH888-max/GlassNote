@@ -22,11 +22,11 @@
 - [x] **工具栏与光学材质升级**：分离“面板展开”与“已设独立字体”指示点；重绘调色盘三色滴矢量图标；接入 Win11 原生 `DWMWA_WINDOW_CORNER_PREFERENCE` 柔滑外投影并微调深色高光与通透度（WCAG ≥ 4.5:1 全绿）。
 - [x] **补齐编辑器与面板交互短板**：新增窗内液态玻璃右键菜单（撤销/重做/剪切/复制/粘贴/全选/切换待办/归档）；归档搜索框接入中文 `WM_IME_COMPOSITION` 与 `Ctrl+V` 粘贴 + DirectWrite 省略裁切；设置面板全局快捷键支持交互录制改键（含 `WM_SYSKEYDOWN` `Alt` 组合键）。
 
-### Batch 8 · 专属图标、标准 Windows 安装器、真机视觉巡检与 `v1.1.0` 发版（P1）
-- [ ] **专属多尺寸 `.ico` 与 PE 元数据**：设计液态玻璃风格多尺寸 `GlassNote.ico`（16–256px）+ `GlassNote.rc`（`RT_GROUP_ICON` + `VS_VERSION_INFO` 同步 `VERSION.txt`），统一资源管理器/任务栏/Alt+Tab/托盘图标。
-- [ ] **标准 Windows 安装器与便携包双交付**：新增标准安装器脚本并接入 `tools/package_release.ps1`，同版输出安装器 `GlassNote-Setup-vX.Y.Z.exe` 与便携单文件 `GlassNote.exe`，附 PE 图标/版本资源自动校验。
-- [ ] **真机高 DPI 桌面视觉验收门禁**：新增 `tools/verify_visuals.ps1` 自动抓取 6 组核心实景（默认待办便签、悬停胶囊+Tooltip、配色/字体弹出层、右键菜单、归档与设置面板、贴边胶囊），逐图核验通过后由 `clean.ps1` 清理。
-- [ ] **发版收官**：独立对抗审查（`0 P0 / 0 P1`）→ `gate.ps1 -IncludeAsan` 全绿 → 同步文档基线与 `CHANGELOG.md` → 打 Tag `v1.1.0` 推送远端 → `package_release.ps1` 归档 `Final_Releases/` 并清理中间产物。
+### Batch 8 · 专属图标、标准 Windows 安装器、真机视觉巡检与 `v1.1.0` 发版（P1 · 已完成）
+- [x] **专属多尺寸 `.ico` 与 PE 元数据**：生成 7 尺寸液态玻璃 `assets/GlassNote.ico`（16–256px）+ `cmake/GlassNote.rc.in`（`RT_GROUP_ICON` + `VS_VERSION_INFO` 同步 `VERSION.txt`），统一资源管理器/任务栏/Alt+Tab/托盘图标。
+- [x] **标准 Windows 安装器与便携包双交付**：落地单文件原生 GUI 安装器 `GlassNoteSetup.exe`（`installer/` 模块化拆分 + 优雅关闭运行中实例 + 零 `cmd.exe` 自删卸载器，另附 `GlassNote.iss`），接入 `tools/package_release.ps1` 同版归档安装器与便携单文件并自动执行 `verify_pe.py` 与沙盒装卸回环验证。
+- [x] **真机高 DPI 桌面视觉验收门禁**：落地 `tools/verify_visuals.ps1` / `verify_visuals.py` 自动抓取 6 组高 DPI 实景并完成 4 轮视觉 QA（`0 P0 / 0 P1`），同步启用 `DWMWA_USE_HOSTBACKDROPBRUSH` 与 `rootVisual` 恒 `1.0f` 防穿透、D2D 连续居中删除线。
+- [x] **发版收官**：独立对抗审查（`0 P0 / 0 P1`）→ `gate.ps1 -IncludeAsan` 全绿 → 同步 `VERSION.txt`、`CHANGELOG.md` 与实测基线 → 打 Tag `v1.1.0` 推送远端 → `package_release.ps1` 归档 `Final_Releases/` 并清理中间产物。
 
 ## 3. V2 储备池（预留接口）
 - 纯 `.md` 文件夹双写（兼容 Obsidian）· Spotlight 全局搜索（`Alt+F`）· 剪贴板图片内嵌 · 多屏工作区快照。

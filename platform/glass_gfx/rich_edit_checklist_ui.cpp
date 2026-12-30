@@ -43,6 +43,7 @@ void RichEditTextHost::clearChecklistHover() noexcept {
 void RichEditTextHost::rebuildChecklistHitRects() {
     checklistHits.clear();
     checklistStrikes.clear();
+    checklistGeometryDirty = false;
     auto doc = queryDoc(textServices.Get());
     if (!textServices || !doc) {
         return;
@@ -54,6 +55,8 @@ void RichEditTextHost::rebuildChecklistHitRects() {
     LRESULT firstVis = 0;
     textServices->TxSendMessage(EM_GETLINECOUNT, 0, 0, &lineCount);
     textServices->TxSendMessage(EM_GETFIRSTVISIBLELINE, 0, 0, &firstVis);
+    lastChecklistLineCount = lineCount;
+    lastChecklistFirstVis = firstVis;
     if (lineCount <= 0) {
         return;
     }
@@ -364,8 +367,17 @@ void RichEditTextHost::drawChecklistBoxesD2D(
     float pxToRenderDip,
     ComPtr<ID2D1SolidColorBrush>& brush,
     ComPtr<ID2D1StrokeStyle>& strokeStyle) {
-    rebuildChecklistHitRects();
-    if ((checklistHits.empty() && checklistStrikes.empty()) || d2dContext == nullptr) {
+    if (!textServices || d2dContext == nullptr) {
+        return;
+    }
+    LRESULT curLineCount = 0;
+    LRESULT curFirstVis = 0;
+    textServices->TxSendMessage(EM_GETLINECOUNT, 0, 0, &curLineCount);
+    textServices->TxSendMessage(EM_GETFIRSTVISIBLELINE, 0, 0, &curFirstVis);
+    if (checklistGeometryDirty || curLineCount != lastChecklistLineCount || curFirstVis != lastChecklistFirstVis) {
+        rebuildChecklistHitRects();
+    }
+    if (checklistHits.empty() && checklistStrikes.empty()) {
         return;
     }
     if (!brush) {

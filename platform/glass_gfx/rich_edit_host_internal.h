@@ -89,6 +89,9 @@ struct RichEditTextHost final : public ITextHost2 {
     std::vector<ChecklistHitRect> checklistHits;
     std::vector<ChecklistStrikeSegment> checklistStrikes;
     int32_t hoveredChecklistParaCp = -1;
+    bool checklistGeometryDirty = true;
+    LRESULT lastChecklistFirstVis = -1;
+    LRESULT lastChecklistLineCount = -1;
 
     bool initialized = false;
     bool focused = false;

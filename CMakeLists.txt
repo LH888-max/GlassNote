@@ -482,6 +482,7 @@ if(GN_BUILD_TESTS)
             set_tests_properties(test_perf_cold_start PROPERTIES
                 LABELS "t3_perf;shell"
                 RESOURCE_LOCK desktop_window
+                RUN_SERIAL TRUE
                 TIMEOUT 60
                 ENVIRONMENT "GN_TEST_APP_EXE=$<TARGET_FILE:GlassNote>"
             )
@@ -490,6 +491,7 @@ if(GN_BUILD_TESTS)
             set_tests_properties(test_perf_frame_time PROPERTIES
                 LABELS "t3_perf;shell"
                 RESOURCE_LOCK desktop_window
+                RUN_SERIAL TRUE
                 TIMEOUT 60
             )
 

@@ -163,6 +163,7 @@ void RichEditTextHost::loadMarkdownUtf8(std::string_view utf8) {
     textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&homeCr), &unused);
     textServices->TxSendMessage(EM_EMPTYUNDOBUFFER, 0, 0, &unused);
     suppressChangeNotify = false;
+    checklistGeometryDirty = true;
     triggerInvalidate();
 }
 
@@ -220,6 +221,7 @@ void RichEditTextHost::applyParagraphChecklistKind(LONG paraStartCp, LONG paraEn
         (void)font->SetForeColor(static_cast<LONG>(
             kind == ChecklistItemKind::Checked ? mutedTextColorRef : textColorRef));
     }
+    checklistGeometryDirty = true;
 }
 
 void RichEditTextHost::refreshChecklistColors() {
