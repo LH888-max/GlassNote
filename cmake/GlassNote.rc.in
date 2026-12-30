@@ -1,0 +1,34 @@
+#pragma code_page(65001)
+#include <winver.h>
+
+// Primary application icon (shared by Explorer, Taskbar, Alt+Tab, and System Tray)
+101 ICON "@GN_APP_ICON_RC_PATH@"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "GlassNote"
+            VALUE "FileDescription", "GlassNote 液态玻璃桌面便签"
+            VALUE "FileVersion", "@PROJECT_VERSION@.0"
+            VALUE "InternalName", "GlassNote"
+            VALUE "LegalCopyright", "Copyright (c) GlassNote Contributors"
+            VALUE "OriginalFilename", "GlassNote.exe"
+            VALUE "ProductName", "GlassNote"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

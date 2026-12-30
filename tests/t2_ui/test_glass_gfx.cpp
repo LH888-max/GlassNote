@@ -672,6 +672,34 @@ TEST_CASE("WindowlessRichEdit interactive checklist toggles by click, renders ac
     CHECK_FALSE(editor.isSelectionInChecklist());
     CHECK(editor.getTextUtf8() == "");
 
+    // 6. P0-1 & P0-2 regression: multi-line soft-wrapped checklist items + Emoji surrogate pairs
+    // must keep exact hard-paragraph mapping AND drawD2D must trigger ZERO invalidations (0% idle CPU).
+    editor.setLayoutRectDip(14.0f, 42.0f, 260.0f, 340.0f, 1.5f);
+    const std::string wrappedMd =
+        "欢迎使用 GlassNote ✨🚀\r\n"
+        "- [x] 修复真毛玻璃模糊与高 DPI 排版对齐，这一条故意很长确保必然发生多行软折行测试\r\n"
+        "- [ ] 点击左侧圆圈即可勾选完成，自动加删除线并降灰且绝不干扰下一条\r\n"
+        "- [ ] 第三条待办事项依然保留完整勾选状态";
+    editor.setTextUtf8(wrappedMd);
+    CHECK(editor.getTextUtf8() == wrappedMd);
+
+    uint32_t invalidateDuringDraw = 0;
+    editor.setInvalidateCallback([&]() { ++invalidateDuringDraw; });
+    (void)countBluePixels();
+    CHECK(invalidateDuringDraw == 0u);
+    CHECK(editor.checklistHitCount() == 3u);
+
+    // 7. P1-2 regression: toggleMonospaceOnSelection wrap + unwrap round-trip on checklist-first notes
+    // must NEVER inherit checklist indents onto code fence lines or double-prefix "- [ ] ".
+    const std::string listNote = "- [ ] Task 1\r\n- [x] Task 2";
+    editor.setTextUtf8(listNote);
+    editor.toggleMonospaceOnSelection();
+    CHECK(editor.isSelectionInMonospace());
+    CHECK(editor.getTextUtf8() == "```\r\n- [ ] Task 1\r\n- [x] Task 2\r\n```");
+    editor.toggleMonospaceOnSelection();
+    CHECK_FALSE(editor.isSelectionInMonospace());
+    CHECK(editor.getTextUtf8() == listNote);
+
     editor.shutdown();
     hub.shutdown();
 }

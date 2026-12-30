@@ -42,6 +42,8 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
         tokens.popoverPillFill = rgba8(255, 255, 255, 0.12f);
         tokens.popoverSurfaceFill = rgba8(28, 32, 40, 0.90f);
         tokens.popoverBorder = rgba8(255, 255, 255, 0.22f);
+        tokens.shadowOuter = rgba8(0, 0, 0, 0.16f);
+        tokens.shadowInner = rgba8(0, 0, 0, 0.30f);
         tokens.cardSurfaceFill = rgba8(255, 255, 255, 0.08f);
         tokens.inputFill = rgba8(255, 255, 255, 0.10f);
         tokens.modalScrim = rgba8(8, 10, 14, 0.56f);
@@ -61,8 +63,8 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
     } else {
         tokens.backdropBlurDip = 24.0f;
         tokens.backdropSaturation = 1.35f;
-        // Adaptive safety veil guarantees WCAG >= 4.5:1 across all 6 tints over #000000 at default 0.94 opacity.
-        tokens.safetyVeil = rgba8(255, 255, 255, 0.20f);
+        // Adaptive safety veil guarantees luminous Apple frosted white & WCAG >= 4.5:1 over #000000.
+        tokens.safetyVeil = rgba8(255, 255, 255, 0.26f);
         tokens.fresnelTopLeft = rgba8(255, 255, 255, 0.95f);
         tokens.fresnelBottomRight = rgba8(255, 255, 255, 0.35f);
         tokens.outerHairline = rgba8(15, 23, 42, 0.10f);
@@ -71,6 +73,8 @@ ThemeTokens defaultThemeTokens(bool dark) noexcept {
         tokens.popoverPillFill = rgba8(255, 255, 255, 0.68f);
         tokens.popoverSurfaceFill = rgba8(250, 251, 254, 0.92f);
         tokens.popoverBorder = rgba8(15, 23, 42, 0.12f);
+        tokens.shadowOuter = rgba8(15, 23, 42, 0.08f);
+        tokens.shadowInner = rgba8(15, 23, 42, 0.15f);
         tokens.cardSurfaceFill = rgba8(255, 255, 255, 0.52f);
         tokens.inputFill = rgba8(255, 255, 255, 0.68f);
         tokens.modalScrim = rgba8(15, 23, 42, 0.34f);

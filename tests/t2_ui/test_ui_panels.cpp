@@ -224,7 +224,19 @@ TEST_CASE("SettingsPanelController passes layout audit across all tabs and propa
     CHECK_FALSE(ev.closeRequested);
     CHECK_FALSE(panel.isRecordingHotkey());
 
-    // Re-enter recording -> press Ctrl+Shift+K -> emits updatedSettings with "Ctrl+Shift+K".
+    // Re-enter recording -> bare Shift+A MUST be rejected (never hijacks typing); duplicate Alt+S rejected;
+    // valid Ctrl+Shift+K -> emits updatedSettings with "Ctrl+Shift+K".
+    (void)panel.onPointerDown(hkNewPt);
+    (void)panel.onPointerUp(hkNewPt);
+    REQUIRE(panel.isRecordingHotkey());
+    ev = panel.onKeyDown('A', false, true, false);
+    CHECK(panel.isRecordingHotkey());
+    CHECK_FALSE(ev.updatedSettings.has_value());
+
+    ev = panel.onKeyDown('S', false, false, true); // Conflicts with default hotkeyToggleShow = "Alt+S"
+    CHECK_FALSE(panel.isRecordingHotkey());
+    CHECK_FALSE(ev.updatedSettings.has_value());
+
     (void)panel.onPointerDown(hkNewPt);
     (void)panel.onPointerUp(hkNewPt);
     REQUIRE(panel.isRecordingHotkey());

@@ -49,6 +49,8 @@ struct ThemeTokens {
     RgbaColor popoverPillFill{};
     RgbaColor popoverSurfaceFill{};
     RgbaColor popoverBorder{};
+    RgbaColor shadowOuter{};
+    RgbaColor shadowInner{};
     RgbaColor cardSurfaceFill{};
     RgbaColor inputFill{};
     RgbaColor modalScrim{};

@@ -122,7 +122,7 @@ RichEditTextHost::RichEditTextHost() {
     paraFormat.dwMask = PFM_ALIGNMENT | PFM_LINESPACING;
     paraFormat.wAlignment = PFA_LEFT;
     paraFormat.bLineSpacingRule = 5;
-    paraFormat.dyLineSpacing = 26;
+    paraFormat.dyLineSpacing = 22;
 }
 
 void RichEditTextHost::triggerInvalidate() const {

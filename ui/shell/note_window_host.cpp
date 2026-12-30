@@ -450,7 +450,11 @@ void NoteWindowHost::rebuildOverlay(bool repaint) {
         dock_.buildCapsuleDrawList(vp, note->tint, currentTokens(), uiList);
         window_.setTopDragHintVisible(false);
     } else {
-        chrome_.buildDrawList(vp, currentTokens(), *note, services_.prefs->get(), uiList);
+        std::optional<bool> inChecklist;
+        if (auto* surface = window_.textSurface()) {
+            inChecklist = surface->isSelectionInChecklist();
+        }
+        chrome_.buildDrawList(vp, currentTokens(), *note, services_.prefs->get(), uiList, nullptr, inChecklist);
         window_.setTopDragHintVisible(!chrome_.isToolbarVisible());
     }
     window_.setOverlayDrawList(toOverlayDrawList(uiList), repaint);

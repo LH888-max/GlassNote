@@ -1,10 +1,7 @@
 #include "glass_gfx/rich_edit_host_internal.h"
 
-#include <windowsx.h>
-
 #include <algorithm>
 #include <cmath>
-#include <cwchar>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,7 +10,9 @@ namespace gn::gfx::detail {
 
 namespace {
 
-struct ParsedLine {
+using Microsoft::WRL::ComPtr;
+
+struct ParsedParagraph {
     ChecklistItemKind kind = ChecklistItemKind::None;
     std::string bodyUtf8;
 };
@@ -22,71 +21,69 @@ struct ParsedLine {
     return s.size() >= prefix.size() && s.substr(0, prefix.size()) == prefix;
 }
 
-[[nodiscard]] std::vector<ParsedLine> parseMarkdownLines(std::string_view utf8) {
-    std::vector<ParsedLine> lines;
+// Splits on CRLF, LF, AND standalone CR so paragraph indices always match MSFTEDIT 1:1.
+[[nodiscard]] std::vector<ParsedParagraph> parseMarkdownParagraphs(std::string_view utf8) {
+    std::vector<ParsedParagraph> out;
     size_t pos = 0;
     for (;;) {
-        const size_t nl = utf8.find('\n', pos);
-        const bool hasNl = (nl != std::string_view::npos);
-        size_t end = hasNl ? nl : utf8.size();
-        if (end > pos && utf8[end - 1u] == '\r') {
-            --end;
+        size_t end = pos;
+        while (end < utf8.size() && utf8[end] != '\n' && utf8[end] != '\r') {
+            ++end;
         }
         const std::string_view raw = utf8.substr(pos, end - pos);
-        ParsedLine pl{};
+        ParsedParagraph pp{};
         if (startsWithSv(raw, "- [ ] ")) {
-            pl.kind = ChecklistItemKind::Unchecked;
-            pl.bodyUtf8 = std::string(raw.substr(6));
+            pp.kind = ChecklistItemKind::Unchecked;
+            pp.bodyUtf8 = std::string(raw.substr(6));
         } else if (startsWithSv(raw, "- [x] ") || startsWithSv(raw, "- [X] ")) {
-            pl.kind = ChecklistItemKind::Checked;
-            pl.bodyUtf8 = std::string(raw.substr(6));
+            pp.kind = ChecklistItemKind::Checked;
+            pp.bodyUtf8 = std::string(raw.substr(6));
         } else if (startsWithSv(raw, "[ ] ")) {
-            pl.kind = ChecklistItemKind::Unchecked;
-            pl.bodyUtf8 = std::string(raw.substr(4));
+            pp.kind = ChecklistItemKind::Unchecked;
+            pp.bodyUtf8 = std::string(raw.substr(4));
         } else if (startsWithSv(raw, "[x] ") || startsWithSv(raw, "[X] ")) {
-            pl.kind = ChecklistItemKind::Checked;
-            pl.bodyUtf8 = std::string(raw.substr(4));
+            pp.kind = ChecklistItemKind::Checked;
+            pp.bodyUtf8 = std::string(raw.substr(4));
         } else {
-            pl.kind = ChecklistItemKind::None;
-            pl.bodyUtf8 = std::string(raw);
+            pp.kind = ChecklistItemKind::None;
+            pp.bodyUtf8 = std::string(raw);
         }
-        lines.push_back(std::move(pl));
-        if (!hasNl) {
+        out.push_back(std::move(pp));
+
+        if (end >= utf8.size()) {
             break;
         }
-        pos = nl + 1u;
+        if (utf8[end] == '\r' && (end + 1u) < utf8.size() && utf8[end + 1u] == '\n') {
+            pos = end + 2u;
+        } else {
+            pos = end + 1u;
+        }
     }
-    return lines;
+    return out;
 }
 
-struct SavedSelection final {
-    ITextServices2* ts = nullptr;
-    CHARRANGE cr{0, 0};
+[[nodiscard]] ComPtr<ITextDocument> queryTextDocument(ITextServices2* ts) noexcept {
+    ComPtr<ITextDocument> doc;
+    if (ts != nullptr) {
+        (void)ts->QueryInterface(__uuidof(ITextDocument), reinterpret_cast<void**>(doc.GetAddressOf()));
+    }
+    return doc;
+}
 
-    explicit SavedSelection(ITextServices2* services) : ts(services) {
-        if (ts != nullptr) {
-            LRESULT unused = 0;
-            ts->TxSendMessage(EM_HIDESELECTION, TRUE, 0, &unused);
-            ts->TxSendMessage(EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&cr), &unused);
-        }
+[[nodiscard]] ChecklistItemKind classifyParaIndents(float leftPt, float firstLinePt) noexcept {
+    if (leftPt >= kChecklistIndentPt * 0.5f) {
+        return (std::fabs(firstLinePt) >= kChecklistCheckedDeltaPt * 0.4f)
+            ? ChecklistItemKind::Checked
+            : ChecklistItemKind::Unchecked;
     }
-    ~SavedSelection() {
-        if (ts != nullptr) {
-            LRESULT unused = 0;
-            ts->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&cr), &unused);
-            ts->TxSendMessage(EM_HIDESELECTION, FALSE, 0, &unused);
-        }
-    }
-    SavedSelection(const SavedSelection&) = delete;
-    SavedSelection& operator=(const SavedSelection&) = delete;
-};
+    return ChecklistItemKind::None;
+}
 
 struct ScopedUndoGroup final {
-    Microsoft::WRL::ComPtr<ITextDocument> doc;
+    ComPtr<ITextDocument> doc;
 
-    explicit ScopedUndoGroup(ITextServices2* ts) {
-        if (ts != nullptr && SUCCEEDED(ts->QueryInterface(__uuidof(ITextDocument),
-                reinterpret_cast<void**>(doc.GetAddressOf()))) && doc) {
+    explicit ScopedUndoGroup(ITextDocument* textDoc) : doc(textDoc) {
+        if (doc) {
             (void)doc->BeginEditCollection();
         }
     }
@@ -105,16 +102,26 @@ void RichEditTextHost::loadMarkdownUtf8(std::string_view utf8) {
     if (!textServices) {
         return;
     }
-    const auto lines = parseMarkdownLines(utf8);
+    const auto paras = parseMarkdownParagraphs(utf8);
     bool anyChecklist = false;
     std::string plainJoined;
     plainJoined.reserve(utf8.size());
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (lines[i].kind != ChecklistItemKind::None) {
+    std::vector<std::pair<LONG, LONG>> paraRanges;
+    paraRanges.reserve(paras.size());
+
+    LONG runningUtf16 = 0;
+    for (size_t i = 0; i < paras.size(); ++i) {
+        if (paras[i].kind != ChecklistItemKind::None) {
             anyChecklist = true;
         }
-        plainJoined.append(lines[i].bodyUtf8);
-        if (i + 1u < lines.size()) {
+        const std::wstring bodyW = utf8ToWide(paras[i].bodyUtf8);
+        const LONG startCp = runningUtf16;
+        const LONG endCp = startCp + static_cast<LONG>(bodyW.size());
+        paraRanges.push_back({startCp, endCp});
+        runningUtf16 = endCp + 1; // +1 for RichEdit's single '\r' paragraph delimiter
+
+        plainJoined.append(paras[i].bodyUtf8);
+        if (i + 1u < paras.size()) {
             plainJoined.append("\r\n");
         }
     }
@@ -128,134 +135,139 @@ void RichEditTextHost::loadMarkdownUtf8(std::string_view utf8) {
     textServices->TxSendMessage(
         EM_SETTEXTEX, reinterpret_cast<WPARAM>(&st), reinterpret_cast<LPARAM>(wide.c_str()), &unused);
 
-    // Reset full document formatting to clean baseline first.
-    {
-        CHARRANGE allCr{0, -1};
-        textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&allCr), &unused);
-        PARAFORMAT2 pf = paraFormat;
-        pf.cbSize = sizeof(pf);
-        pf.dwMask = PFM_STARTINDENT | PFM_OFFSET | PFM_ALIGNMENT | PFM_LINESPACING;
-        pf.dxStartIndent = 0;
-        pf.dxOffset = 0;
-        textServices->TxSendMessage(EM_SETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&pf), &unused);
-
-        CHARFORMAT2W cf = charFormat;
-        cf.cbSize = sizeof(cf);
-        cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_WEIGHT | CFM_CHARSET | CFM_STRIKEOUT;
-        cf.dwEffects &= ~(CFE_AUTOCOLOR | CFE_STRIKEOUT);
-        cf.crTextColor = textColorRef;
-        textServices->TxSendMessage(EM_SETCHARFORMAT, SCF_ALL, reinterpret_cast<LPARAM>(&cf), &unused);
-    }
-
-    if (anyChecklist) {
-        for (size_t i = 0; i < lines.size(); ++i) {
-            if (lines[i].kind != ChecklistItemKind::None) {
-                applyLineChecklistKind(static_cast<int32_t>(i), lines[i].kind);
+    // Reset full document formatting via TOM (zero selection churn; keep host default 1.1x line spacing).
+    if (auto doc = queryTextDocument(textServices.Get())) {
+        ComPtr<ITextRange> allRange;
+        if (SUCCEEDED(doc->Range(0, static_cast<LONG>(wide.size()) + 1, allRange.GetAddressOf())) && allRange) {
+            ComPtr<ITextPara> para;
+            if (SUCCEEDED(allRange->GetPara(para.GetAddressOf())) && para) {
+                (void)para->SetIndents(0.0f, 0.0f, 0.0f);
+            }
+            ComPtr<ITextFont> font;
+            if (SUCCEEDED(allRange->GetFont(font.GetAddressOf())) && font) {
+                (void)font->SetStrikeThrough(tomFalse);
+                (void)font->SetForeColor(static_cast<LONG>(textColorRef));
             }
         }
     }
 
-    CHARRANGE endCr{0, 0};
-    textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&endCr), &unused);
+    if (anyChecklist) {
+        for (size_t i = 0; i < paras.size(); ++i) {
+            if (paras[i].kind != ChecklistItemKind::None) {
+                applyParagraphChecklistKind(paraRanges[i].first, paraRanges[i].second, paras[i].kind);
+            }
+        }
+    }
+
+    CHARRANGE homeCr{0, 0};
+    textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&homeCr), &unused);
     textServices->TxSendMessage(EM_EMPTYUNDOBUFFER, 0, 0, &unused);
     suppressChangeNotify = false;
-    rebuildChecklistHitRects();
     triggerInvalidate();
 }
 
-ChecklistItemKind RichEditTextHost::queryLineChecklistKind(int32_t lineIndex) const {
-    if (!textServices || lineIndex < 0) {
+ChecklistItemKind RichEditTextHost::queryParagraphChecklistKind(LONG cp) const {
+    auto doc = queryTextDocument(textServices.Get());
+    if (!doc) {
         return ChecklistItemKind::None;
     }
-    LRESULT charIdx = -1;
-    textServices->TxSendMessage(EM_LINEINDEX, static_cast<WPARAM>(lineIndex), 0, &charIdx);
-    if (charIdx < 0) {
+    ComPtr<ITextRange> range;
+    if (FAILED(doc->Range(cp, cp, range.GetAddressOf())) || !range) {
         return ChecklistItemKind::None;
     }
-    SavedSelection saved(textServices.Get());
-    CHARRANGE cr{static_cast<LONG>(charIdx), static_cast<LONG>(charIdx)};
-    LRESULT unused = 0;
-    textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&cr), &unused);
-    PARAFORMAT2 pf{};
-    pf.cbSize = sizeof(pf);
-    textServices->TxSendMessage(EM_GETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&pf), &unused);
-    if (pf.dxStartIndent >= kChecklistIndentTwips / 2) {
-        return (pf.dxOffset >= kChecklistCheckedOffsetTwips)
-            ? ChecklistItemKind::Checked
-            : ChecklistItemKind::Unchecked;
+    ComPtr<ITextPara> para;
+    if (FAILED(range->GetPara(para.GetAddressOf())) || !para) {
+        return ChecklistItemKind::None;
     }
-    return ChecklistItemKind::None;
+    float leftPt = 0.0f;
+    float firstPt = 0.0f;
+    (void)para->GetLeftIndent(&leftPt);
+    (void)para->GetFirstLineIndent(&firstPt);
+    return classifyParaIndents(leftPt, firstPt);
 }
 
-void RichEditTextHost::applyLineChecklistKind(int32_t lineIndex, ChecklistItemKind kind) {
-    if (!textServices || lineIndex < 0) {
+void RichEditTextHost::applyParagraphChecklistKind(LONG paraStartCp, LONG paraEndCp, ChecklistItemKind kind) {
+    auto doc = queryTextDocument(textServices.Get());
+    if (!doc) {
         return;
     }
-    LRESULT charIdx = -1;
-    LRESULT lineLen = 0;
-    textServices->TxSendMessage(EM_LINEINDEX, static_cast<WPARAM>(lineIndex), 0, &charIdx);
-    if (charIdx < 0) {
+    ComPtr<ITextRange> range;
+    // Include paragraph content; expand to full hard paragraph if paraEndCp <= paraStartCp.
+    if (FAILED(doc->Range(paraStartCp, std::max(paraStartCp, paraEndCp), range.GetAddressOf())) || !range) {
         return;
     }
-    textServices->TxSendMessage(EM_LINELENGTH, static_cast<WPARAM>(charIdx), 0, &lineLen);
+    (void)range->Expand(tomParagraph, nullptr);
 
-    SavedSelection saved(textServices.Get());
-    ScopedUndoGroup undoGroup(textServices.Get());
-    CHARRANGE lineCr{static_cast<LONG>(charIdx), static_cast<LONG>(charIdx + std::max<LRESULT>(0, lineLen))};
-    LRESULT unused = 0;
-    textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&lineCr), &unused);
-
-    PARAFORMAT2 pf{};
-    pf.cbSize = sizeof(pf);
-    pf.dwMask = PFM_STARTINDENT | PFM_OFFSET;
-    if (kind == ChecklistItemKind::None) {
-        pf.dxStartIndent = 0;
-        pf.dxOffset = 0;
-    } else {
-        pf.dxStartIndent = kChecklistIndentTwips;
-        pf.dxOffset = (kind == ChecklistItemKind::Checked) ? kChecklistCheckedOffsetTwips : 0;
+    ScopedUndoGroup undoGroup(doc.Get());
+    ComPtr<ITextPara> para;
+    if (SUCCEEDED(range->GetPara(para.GetAddressOf())) && para) {
+        if (kind == ChecklistItemKind::None) {
+            (void)para->SetIndents(0.0f, 0.0f, 0.0f);
+        } else if (kind == ChecklistItemKind::Unchecked) {
+            (void)para->SetIndents(0.0f, kChecklistIndentPt, 0.0f);
+        } else {
+            (void)para->SetIndents(
+                -kChecklistCheckedDeltaPt,
+                kChecklistIndentPt + kChecklistCheckedDeltaPt,
+                0.0f);
+        }
     }
-    textServices->TxSendMessage(EM_SETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&pf), &unused);
-
-    CHARFORMAT2W cf{};
-    cf.cbSize = sizeof(cf);
-    cf.dwMask = CFM_COLOR | CFM_STRIKEOUT;
-    cf.dwEffects = (kind == ChecklistItemKind::Checked) ? CFE_STRIKEOUT : 0u;
-    cf.crTextColor = (kind == ChecklistItemKind::Checked) ? mutedTextColorRef : textColorRef;
-    textServices->TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&cf), &unused);
+    ComPtr<ITextFont> font;
+    if (SUCCEEDED(range->GetFont(font.GetAddressOf())) && font) {
+        // Strikethrough is drawn continuously via Direct2D in drawChecklistBoxesD2D() to avoid
+        // MSFTEDIT TxDrawD2D's mixed CJK/Latin font-fallback strikeout gap and vertical jog.
+        (void)font->SetStrikeThrough(tomFalse);
+        (void)font->SetForeColor(static_cast<LONG>(
+            kind == ChecklistItemKind::Checked ? mutedTextColorRef : textColorRef));
+    }
 }
 
 void RichEditTextHost::refreshChecklistColors() {
-    if (!textServices) {
+    auto doc = queryTextDocument(textServices.Get());
+    if (!doc) {
         return;
     }
     const bool prevSuppress = suppressChangeNotify;
     suppressChangeNotify = true;
-    LRESULT lineCount = 0;
-    textServices->TxSendMessage(EM_GETLINECOUNT, 0, 0, &lineCount);
-    SavedSelection saved(textServices.Get());
-    LRESULT unused = 0;
-    for (LRESULT i = 0; i < lineCount; ++i) {
-        LRESULT charIdx = -1;
-        LRESULT lineLen = 0;
-        textServices->TxSendMessage(EM_LINEINDEX, static_cast<WPARAM>(i), 0, &charIdx);
-        if (charIdx < 0) continue;
-        textServices->TxSendMessage(EM_LINELENGTH, static_cast<WPARAM>(charIdx), 0, &lineLen);
 
-        CHARRANGE lineCr{static_cast<LONG>(charIdx), static_cast<LONG>(charIdx + std::max<LRESULT>(0, lineLen))};
-        textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&lineCr), &unused);
-        PARAFORMAT2 pf{};
-        pf.cbSize = sizeof(pf);
-        textServices->TxSendMessage(EM_GETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&pf), &unused);
-        const bool isChecked = (pf.dxStartIndent >= kChecklistIndentTwips / 2)
-            && (pf.dxOffset >= kChecklistCheckedOffsetTwips);
+    ComPtr<ITextRange> range;
+    if (SUCCEEDED(doc->Range(0, 0, range.GetAddressOf())) && range) {
+        LONG prevStart = -1;
+        for (;;) {
+            (void)range->Expand(tomParagraph, nullptr);
+            LONG curStart = 0;
+            LONG curEnd = 0;
+            (void)range->GetStart(&curStart);
+            (void)range->GetEnd(&curEnd);
+            if (curStart == prevStart) {
+                break;
+            }
+            prevStart = curStart;
 
-        CHARFORMAT2W cf{};
-        cf.cbSize = sizeof(cf);
-        cf.dwMask = CFM_COLOR | CFM_STRIKEOUT;
-        cf.dwEffects = isChecked ? CFE_STRIKEOUT : 0u;
-        cf.crTextColor = isChecked ? mutedTextColorRef : textColorRef;
-        textServices->TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&cf), &unused);
+            ComPtr<ITextPara> para;
+            float leftPt = 0.0f;
+            float firstPt = 0.0f;
+            if (SUCCEEDED(range->GetPara(para.GetAddressOf())) && para) {
+                (void)para->GetLeftIndent(&leftPt);
+                (void)para->GetFirstLineIndent(&firstPt);
+            }
+            const bool isChecked = (classifyParaIndents(leftPt, firstPt) == ChecklistItemKind::Checked);
+            ComPtr<ITextFont> font;
+            if (SUCCEEDED(range->GetFont(font.GetAddressOf())) && font) {
+                (void)font->SetStrikeThrough(tomFalse);
+                (void)font->SetForeColor(static_cast<LONG>(isChecked ? mutedTextColorRef : textColorRef));
+            }
+            LONG moved = 0;
+            if (FAILED(range->Collapse(tomEnd)) || FAILED(range->Move(tomCharacter, 0, &moved))) {
+                break;
+            }
+            // Check if there is a next paragraph.
+            LONG nextStart = 0;
+            (void)range->GetStart(&nextStart);
+            if (nextStart <= curStart) {
+                break;
+            }
+        }
     }
     suppressChangeNotify = prevSuppress;
 }
@@ -265,91 +277,100 @@ std::string RichEditTextHost::serializeMarkdownUtf8() const {
         return {};
     }
     const std::string raw = readCurrentTextUtf8();
-    LRESULT lineCount = 0;
-    textServices->TxSendMessage(EM_GETLINECOUNT, 0, 0, &lineCount);
-    if (lineCount <= 0) {
+    auto doc = queryTextDocument(textServices.Get());
+    if (!doc) {
         return raw;
     }
 
-    // Read paragraph kinds once per hard paragraph (note: EM_GETLINECOUNT counts visual wrapped lines,
-    // so only emit prefix at hard paragraph starts: line 0 or lines preceded by '\r'/'\n'!).
-    SavedSelection saved(textServices.Get());
-    LRESULT unused = 0;
-
-    std::vector<ChecklistItemKind> paraKinds;
-    const std::wstring wideRaw = utf8ToWide(raw);
-    // Split wideRaw on '\n' (since readCurrentTextUtf8 already normalized to CRLF or LF).
-    // Also map each hard paragraph to its character index in RichEdit (RichEdit internally uses '\r' per para).
-    LONG richOffset = 0;
+    // Walk hard paragraphs 100% read-only via TOM (ZERO EM_EXSETSEL / ZERO IME disruption).
     std::string out;
     out.reserve(raw.size() + 32u);
     const std::string_view eol = (lineEndingStyle == LineEndingStyle::Lf) ? "\n" : "\r\n";
 
+    LONG richOffset = 0;
     size_t pos = 0;
     for (;;) {
-        const size_t nl = raw.find('\n', pos);
-        const bool hasNl = (nl != std::string::npos);
-        size_t end = hasNl ? nl : raw.size();
-        if (end > pos && raw[end - 1u] == '\r') {
-            --end;
+        size_t end = pos;
+        while (end < raw.size() && raw[end] != '\n' && raw[end] != '\r') {
+            ++end;
         }
         const std::string_view lineUtf8 = std::string_view(raw).substr(pos, end - pos);
         const std::wstring lineWide = utf8ToWide(lineUtf8);
 
-        CHARRANGE probe{richOffset, richOffset};
-        textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&probe), &unused);
-        PARAFORMAT2 pf{};
-        pf.cbSize = sizeof(pf);
-        textServices->TxSendMessage(EM_GETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&pf), &unused);
-        if (pf.dxStartIndent >= kChecklistIndentTwips / 2) {
-            out.append((pf.dxOffset >= kChecklistCheckedOffsetTwips) ? "- [x] " : "- [ ] ");
+        const ChecklistItemKind kind = queryParagraphChecklistKind(richOffset);
+        if (kind == ChecklistItemKind::Checked) {
+            out.append("- [x] ");
+        } else if (kind == ChecklistItemKind::Unchecked) {
+            out.append("- [ ] ");
         }
         out.append(lineUtf8);
-        if (!hasNl) {
+
+        if (end >= raw.size()) {
             break;
         }
         out.append(eol);
-        richOffset += static_cast<LONG>(lineWide.size()) + 1; // +1 for RichEdit's single '\r' paragraph break
-        pos = nl + 1u;
+        richOffset += static_cast<LONG>(lineWide.size()) + 1;
+        if (raw[end] == '\r' && (end + 1u) < raw.size() && raw[end + 1u] == '\n') {
+            pos = end + 2u;
+        } else {
+            pos = end + 1u;
+        }
     }
     return out;
 }
 
 void RichEditTextHost::toggleChecklistOnSelection() {
-    if (!textServices) {
+    auto doc = queryTextDocument(textServices.Get());
+    if (!textServices || !doc) {
         return;
     }
     LRESULT unused = 0;
     CHARRANGE cr{0, 0};
     textServices->TxSendMessage(EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&cr), &unused);
-    LRESULT startLine = 0;
-    LRESULT endLine = 0;
-    textServices->TxSendMessage(EM_EXLINEFROMCHAR, 0, static_cast<LPARAM>(cr.cpMin), &startLine);
-    textServices->TxSendMessage(EM_EXLINEFROMCHAR, 0, static_cast<LPARAM>(cr.cpMax), &endLine);
-    if (endLine < startLine) endLine = startLine;
+
+    // Collect all hard paragraphs overlapping [cr.cpMin, cr.cpMax].
+    std::vector<std::pair<LONG, LONG>> paras;
+    ComPtr<ITextRange> probe;
+    if (SUCCEEDED(doc->Range(cr.cpMin, cr.cpMin, probe.GetAddressOf())) && probe) {
+        LONG prevStart = -1;
+        for (;;) {
+            (void)probe->Expand(tomParagraph, nullptr);
+            LONG s = 0, e = 0;
+            (void)probe->GetStart(&s);
+            (void)probe->GetEnd(&e);
+            if (s == prevStart) break;
+            prevStart = s;
+            paras.push_back({s, e});
+            if (e > cr.cpMax) break;
+            if (FAILED(probe->Collapse(tomEnd))) break;
+            LONG ns = 0;
+            (void)probe->GetStart(&ns);
+            if (ns <= s || ns > cr.cpMax) break;
+        }
+    }
+    if (paras.empty()) {
+        return;
+    }
 
     bool allChecklist = true;
-    for (LRESULT i = startLine; i <= endLine; ++i) {
-        if (queryLineChecklistKind(static_cast<int32_t>(i)) == ChecklistItemKind::None) {
+    for (const auto& [s, _] : paras) {
+        if (queryParagraphChecklistKind(s) == ChecklistItemKind::None) {
             allChecklist = false;
             break;
         }
     }
-    const ChecklistItemKind targetKind = allChecklist
-        ? ChecklistItemKind::None
-        : ChecklistItemKind::Unchecked;
+    const ChecklistItemKind target = allChecklist ? ChecklistItemKind::None : ChecklistItemKind::Unchecked;
 
     const bool prevSuppress = suppressChangeNotify;
     suppressChangeNotify = true;
     {
-        ScopedUndoGroup undoGroup(textServices.Get());
-        for (LRESULT i = startLine; i <= endLine; ++i) {
-            applyLineChecklistKind(static_cast<int32_t>(i), targetKind);
+        ScopedUndoGroup undoGroup(doc.Get());
+        for (const auto& [s, e] : paras) {
+            applyParagraphChecklistKind(s, e, target);
         }
     }
     suppressChangeNotify = prevSuppress;
 
-    rebuildChecklistHitRects();
     triggerInvalidate();
     if (!suppressChangeNotify && onTextChanged) {
         onTextChanged(serializeMarkdownUtf8());
@@ -361,49 +382,110 @@ bool RichEditTextHost::isSelectionInChecklist() const {
     LRESULT unused = 0;
     CHARRANGE cr{0, 0};
     textServices->TxSendMessage(EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&cr), &unused);
-    LRESULT line = 0;
-    textServices->TxSendMessage(EM_EXLINEFROMCHAR, 0, static_cast<LPARAM>(cr.cpMin), &line);
-    return queryLineChecklistKind(static_cast<int32_t>(line)) != ChecklistItemKind::None;
+    return queryParagraphChecklistKind(cr.cpMin) != ChecklistItemKind::None;
 }
 
 bool RichEditTextHost::isSelectionInMonospace() const {
-    if (!textServices) return false;
-    CHARFORMAT2W cf{};
-    cf.cbSize = sizeof(cf);
-    LRESULT unused = 0;
-    textServices->TxSendMessage(EM_GETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&cf), &unused);
-    return std::wcsstr(cf.szFaceName, L"Mono") != nullptr
-        || std::wcsstr(cf.szFaceName, L"Consolas") != nullptr;
+    const std::string text = serializeMarkdownUtf8();
+    if (text.size() < 6) return false;
+    const bool starts = startsWithSv(text, "```\n") || startsWithSv(text, "```\r\n");
+    const bool ends = (text.size() >= 4 && text.substr(text.size() - 4) == "\n```")
+        || (text.size() >= 5 && text.substr(text.size() - 5) == "\r\n```");
+    return starts && ends;
 }
 
 void RichEditTextHost::toggleMonospaceOnSelection() {
-    if (!textServices) return;
-    LRESULT unused = 0;
-    const bool currentlyMono = isSelectionInMonospace();
-    CHARRANGE cr{0, 0};
-    textServices->TxSendMessage(EM_EXGETSEL, 0, reinterpret_cast<LPARAM>(&cr), &unused);
-    SavedSelection saved(textServices.Get());
-    if (cr.cpMin == cr.cpMax) {
-        LRESULT line = 0;
-        textServices->TxSendMessage(EM_EXLINEFROMCHAR, 0, static_cast<LPARAM>(cr.cpMin), &line);
-        LRESULT lineStart = 0;
-        LRESULT lineLen = 0;
-        textServices->TxSendMessage(EM_LINEINDEX, static_cast<WPARAM>(line), 0, &lineStart);
-        textServices->TxSendMessage(EM_LINELENGTH, static_cast<WPARAM>(lineStart), 0, &lineLen);
-        CHARRANGE lineCr{static_cast<LONG>(lineStart), static_cast<LONG>(lineStart + lineLen)};
-        textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&lineCr), &unused);
+    auto doc = queryTextDocument(textServices.Get());
+    if (!textServices || !doc) return;
+
+    const std::string current = serializeMarkdownUtf8();
+    const std::string_view eol = (lineEndingStyle == LineEndingStyle::Lf) ? "\n" : "\r\n";
+    const bool unwrapping = isSelectionInMonospace();
+    std::string updated;
+    if (unwrapping) {
+        const size_t head = startsWithSv(current, "```\r\n") ? 5u : 4u;
+        const size_t tail = (current.size() >= 5 && current.substr(current.size() - 5) == "\r\n```") ? 5u : 4u;
+        if (head + tail <= current.size()) {
+            updated = current.substr(head, current.size() - head - tail);
+        }
+    } else {
+        updated.reserve(current.size() + 12u);
+        updated.append("```").append(eol).append(current).append(eol).append("```");
     }
 
-    CHARFORMAT2W cf{};
-    cf.cbSize = sizeof(cf);
-    cf.dwMask = CFM_FACE;
-    if (currentlyMono) {
-        ::wcsncpy_s(cf.szFaceName, LF_FACESIZE, charFormat.szFaceName, _TRUNCATE);
-    } else {
-        ::wcsncpy_s(cf.szFaceName, LF_FACESIZE, L"Cascadia Mono", _TRUNCATE);
+    const bool prevSuppress = suppressChangeNotify;
+    suppressChangeNotify = true;
+    {
+        ScopedUndoGroup undoGroup(doc.Get());
+        LRESULT unused = 0;
+        if (unwrapping) {
+            // Re-parse unwrapped content so checklist items restore their interactive checkboxes cleanly.
+            const auto paras = parseMarkdownParagraphs(updated);
+            std::string plainJoined;
+            plainJoined.reserve(updated.size());
+            std::vector<std::pair<LONG, LONG>> paraRanges;
+            paraRanges.reserve(paras.size());
+            LONG runningUtf16 = 0;
+            for (size_t i = 0; i < paras.size(); ++i) {
+                const std::wstring bodyW = utf8ToWide(paras[i].bodyUtf8);
+                const LONG startCp = runningUtf16;
+                const LONG endCp = startCp + static_cast<LONG>(bodyW.size());
+                paraRanges.push_back({startCp, endCp});
+                runningUtf16 = endCp + 1;
+                plainJoined.append(paras[i].bodyUtf8);
+                if (i + 1u < paras.size()) {
+                    plainJoined.append("\r\n");
+                }
+            }
+            const std::wstring widePlain = utf8ToWide(plainJoined);
+            CHARRANGE allCr{0, -1};
+            textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&allCr), &unused);
+            textServices->TxSendMessage(EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(widePlain.c_str()), &unused);
+            ComPtr<ITextRange> allRange;
+            if (SUCCEEDED(doc->Range(0, static_cast<LONG>(widePlain.size()) + 1, allRange.GetAddressOf())) && allRange) {
+                ComPtr<ITextPara> para;
+                if (SUCCEEDED(allRange->GetPara(para.GetAddressOf())) && para) {
+                    (void)para->SetIndents(0.0f, 0.0f, 0.0f);
+                }
+                ComPtr<ITextFont> font;
+                if (SUCCEEDED(allRange->GetFont(font.GetAddressOf())) && font) {
+                    (void)font->SetStrikeThrough(tomFalse);
+                    (void)font->SetForeColor(static_cast<LONG>(textColorRef));
+                }
+            }
+            for (size_t i = 0; i < paras.size(); ++i) {
+                if (paras[i].kind != ChecklistItemKind::None) {
+                    applyParagraphChecklistKind(paraRanges[i].first, paraRanges[i].second, paras[i].kind);
+                }
+            }
+        } else {
+            // Reset all paragraph indents to 0 so checklist indent on line 0 is never inherited by code fence lines.
+            const std::wstring wide = utf8ToWide(updated);
+            CHARRANGE allCr{0, -1};
+            textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&allCr), &unused);
+            textServices->TxSendMessage(EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(wide.c_str()), &unused);
+            ComPtr<ITextRange> allRange;
+            if (SUCCEEDED(doc->Range(0, static_cast<LONG>(wide.size()) + 1, allRange.GetAddressOf())) && allRange) {
+                ComPtr<ITextPara> para;
+                if (SUCCEEDED(allRange->GetPara(para.GetAddressOf())) && para) {
+                    (void)para->SetIndents(0.0f, 0.0f, 0.0f);
+                }
+                ComPtr<ITextFont> font;
+                if (SUCCEEDED(allRange->GetFont(font.GetAddressOf())) && font) {
+                    (void)font->SetStrikeThrough(tomFalse);
+                    (void)font->SetForeColor(static_cast<LONG>(textColorRef));
+                }
+            }
+        }
+        CHARRANGE homeCr{0, 0};
+        textServices->TxSendMessage(EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&homeCr), &unused);
     }
-    textServices->TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&cf), &unused);
+    suppressChangeNotify = prevSuppress;
+
     triggerInvalidate();
+    if (!suppressChangeNotify && onTextChanged) {
+        onTextChanged(serializeMarkdownUtf8());
+    }
 }
 
 } // namespace gn::gfx::detail

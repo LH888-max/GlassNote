@@ -244,6 +244,19 @@ struct TrayIconHost::Impl {
                 }
                 return *guard ? 0 : 0;
             }
+            case WM_CLOSE: {
+                // Graceful shutdown from installer/uninstaller or external WM_CLOSE: flush notes and exit cleanly.
+                const auto guard = aliveToken;
+                if (auto cb = callbacks.onSessionEnding) {
+                    cb();
+                }
+                if (*guard) {
+                    if (auto cb = callbacks.onSessionEnded) {
+                        cb();
+                    }
+                }
+                return 0;
+            }
             case WM_DESTROY:
                 removeTrayIcon();
                 return 0;
@@ -299,9 +312,13 @@ bool TrayIconHost::create(
         return false;
     }
 
-    impl_->icon = createGlassTrayIcon();
+    HINSTANCE hInst = ::GetModuleHandleW(nullptr);
+    HICON embedded = static_cast<HICON>(::LoadImageW(
+        hInst, MAKEINTRESOURCEW(101), IMAGE_ICON,
+        ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+    impl_->icon = embedded != nullptr ? win32::UniqueHicon(embedded) : createGlassTrayIcon();
     if (!impl_->icon) {
-        error = "Failed to synthesize Liquid Glass tray icon";
+        error = "Failed to load or synthesize Liquid Glass tray icon";
         return false;
     }
 

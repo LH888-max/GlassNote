@@ -654,9 +654,14 @@ LRESULT CALLBACK checkerBgWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return ::DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-[[nodiscard]] double measureScreenRectEdgeMeanAbsDiff(int x, int y, int w, int h) {
+struct ScreenRectStats {
+    double edgeMeanAbsDiff = -1.0;
+    double meanLuma = -1.0;
+};
+
+[[nodiscard]] ScreenRectStats measureScreenRectStats(int x, int y, int w, int h) {
     HDC screenDc = ::GetDC(nullptr);
-    if (screenDc == nullptr) return -1.0;
+    if (screenDc == nullptr) return {};
     HDC memDc = ::CreateCompatibleDC(screenDc);
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -671,17 +676,23 @@ LRESULT CALLBACK checkerBgWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     ::BitBlt(memDc, 0, 0, w, h, screenDc, x, y, SRCCOPY | CAPTUREBLT);
 
     double sumDiff = 0.0;
-    size_t count = 0;
+    double sumLuma = 0.0;
+    size_t diffCount = 0;
+    size_t lumaCount = 0;
     const auto* px = static_cast<const uint8_t*>(bits);
     if (px != nullptr) {
         for (int r = 0; r < h; ++r) {
-            for (int c = 1; c < w; ++c) {
-                const size_t i0 = (static_cast<size_t>(r) * static_cast<size_t>(w) + static_cast<size_t>(c - 1)) * 4u;
-                const size_t i1 = i0 + 4u;
-                const double l0 = 0.114 * px[i0] + 0.587 * px[i0 + 1] + 0.299 * px[i0 + 2];
-                const double l1 = 0.114 * px[i1] + 0.587 * px[i1 + 1] + 0.299 * px[i1 + 2];
-                sumDiff += std::abs(l1 - l0);
-                ++count;
+            for (int c = 0; c < w; ++c) {
+                const size_t i = (static_cast<size_t>(r) * static_cast<size_t>(w) + static_cast<size_t>(c)) * 4u;
+                const double l = 0.114 * px[i] + 0.587 * px[i + 1] + 0.299 * px[i + 2];
+                sumLuma += l;
+                ++lumaCount;
+                if (c > 0) {
+                    const size_t ip = i - 4u;
+                    const double lp = 0.114 * px[ip] + 0.587 * px[ip + 1] + 0.299 * px[ip + 2];
+                    sumDiff += std::abs(l - lp);
+                    ++diffCount;
+                }
             }
         }
     }
@@ -689,7 +700,10 @@ LRESULT CALLBACK checkerBgWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     ::DeleteObject(dib);
     ::DeleteDC(memDc);
     ::ReleaseDC(nullptr, screenDc);
-    return count > 0 ? (sumDiff / static_cast<double>(count)) : -1.0;
+    return {
+        diffCount > 0 ? (sumDiff / static_cast<double>(diffCount)) : -1.0,
+        lumaCount > 0 ? (sumLuma / static_cast<double>(lumaCount)) : -1.0,
+    };
 }
 
 } // namespace
@@ -743,17 +757,25 @@ TEST_CASE("T3 live desktop blur variance confirms real HostBackdropBrush blur", 
     ::Sleep(150);
     gfx::GlassEventLoop::pumpPendingMessages();
 
+    // Test at inactive opacity (0.72) too: rootVisual MUST stay 1.0f so ZERO raw unblurred desktop leaks!
+    win.setOpacity(0.72f);
+    win.paintNow();
+    ::Sleep(150);
+    gfx::GlassEventLoop::pumpPendingMessages();
+
     // Sample exposed checkerboard strip on right edge vs interior of GlassNote window
-    const double rawEdge = measureScreenRectEdgeMeanAbsDiff(originX + 356, originY + 60, 64, 140);
-    const double glassEdge = measureScreenRectEdgeMeanAbsDiff(originX + 100, originY + 90, 140, 120);
+    const auto rawStats = measureScreenRectStats(originX + 356, originY + 60, 64, 140);
+    const auto glassStats = measureScreenRectStats(originX + 100, originY + 90, 140, 120);
+    const double rawEdge = rawStats.edgeMeanAbsDiff;
+    const double glassEdge = glassStats.edgeMeanAbsDiff;
     const double ratio = (rawEdge > 1e-3) ? (glassEdge / rawEdge) : 1.0;
 
     std::printf(
-        "[T3-BLUR] host_backdrop=%d blur_active=%d diag=%s | raw_edge=%.2f glass_edge=%.2f ratio=%.3f\n",
+        "[T3-BLUR] host_backdrop=%d blur_active=%d diag=%s | raw_edge=%.2f glass_edge=%.2f ratio=%.3f luma=%.1f\n",
         win.isUsingHostBackdrop() ? 1 : 0,
         win.hasActiveBlurEffect() ? 1 : 0,
         win.backdropDiagnostic().c_str(),
-        rawEdge, glassEdge, ratio);
+        rawEdge, glassEdge, ratio, glassStats.meanLuma);
     std::fflush(stdout);
 
     win.destroy();
@@ -762,5 +784,6 @@ TEST_CASE("T3 live desktop blur variance confirms real HostBackdropBrush blur", 
     hub.shutdown();
 
     CHECK(rawEdge > 15.0);
-    CHECK(glassEdge < rawEdge * 0.25);
+    CHECK(glassEdge < rawEdge * 0.12); // Strict zero-ghosting even at 0.72 inactive opacity
+    CHECK(glassStats.meanLuma > 38.0); // Proves real desktop luminance transmits through blur (not black fallback)
 }

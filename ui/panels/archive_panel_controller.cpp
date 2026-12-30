@@ -99,23 +99,6 @@ void popLastUtf8Codepoint(std::string& s) noexcept {
     return out;
 }
 
-[[nodiscard]] std::string truncateUtf8ToWidth(
-    std::string_view utf8, float maxWidthDip, float fontSizeDip) {
-    if (utf8.empty() || maxWidthDip <= 0.0f) return {};
-    if (kit::estimateTextWidthDip(utf8, fontSizeDip) <= maxWidthDip) return std::string(utf8);
-    const std::string ellipsis = "...";
-    const float targetW = std::max(0.0f, maxWidthDip - kit::estimateTextWidthDip(ellipsis, fontSizeDip));
-    size_t pos = 0;
-    size_t bestEnd = 0;
-    while (pos < utf8.size()) {
-        const size_t next = std::min(utf8.size(), pos + utf8Step(static_cast<uint8_t>(utf8[pos])));
-        if (kit::estimateTextWidthDip(utf8.substr(0, next), fontSizeDip) > targetW) break;
-        bestEnd = next;
-        pos = next;
-    }
-    return std::string(utf8.substr(0, bestEnd)) + ellipsis;
-}
-
 [[nodiscard]] std::string displayTitleForNote(const domain::NoteModel& note) {
     if (!note.title.empty() && note.title != "GlassNote") return note.title;
     const std::string firstLine = collapseSingleLine(note.content);

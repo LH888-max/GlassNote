@@ -125,7 +125,8 @@ public:
         const domain::NoteModel& note,
         const domain::AppSettings& settings,
         kit::UiDrawList& outList,
-        kit::LayoutAuditList* outAudit = nullptr);
+        kit::LayoutAuditList* outAudit = nullptr,
+        std::optional<bool> selectionInChecklistOverride = std::nullopt);
 
     [[nodiscard]] bool isFocused() const noexcept { return focused_; }
     [[nodiscard]] bool isHovering() const noexcept { return hovering_; }
@@ -167,6 +168,7 @@ private:
         std::string shortcut;
         bool enabled = true;
         bool destructive = false;
+        bool dividerBefore = false;
         kit::RectF rect{};
     };
 
@@ -189,6 +191,7 @@ private:
 
     void updateOpacityTarget(
         const domain::NoteModel& note, const domain::AppSettings& settings) noexcept;
+    void refreshHoverFromLastPointer() noexcept;
     void recomputeLayout(kit::SizeF viewportDip);
     [[nodiscard]] NoteChromeEvent applySliderDrag(
         float xDip, const domain::NoteModel& note, const domain::AppSettings& settings) const noexcept;

@@ -289,6 +289,12 @@ configure_file(
     "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
     @ONLY
 )
+string(REPLACE "\\" "/" GN_APP_ICON_RC_PATH "${CMAKE_CURRENT_SOURCE_DIR}/assets/GlassNote.ico")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GlassNote.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.rc"
+    @ONLY
+)
 
 add_executable(GlassNote WIN32
     ui/shell/glass_style_adapter.h
@@ -299,6 +305,7 @@ add_executable(GlassNote WIN32
     ui/shell/panel_window_hosts.h
     ui/shell/panel_window_hosts.cpp
     ui/shell/main.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.rc"
     "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
 )
 if(MSVC)
@@ -315,6 +322,41 @@ target_link_libraries(GlassNote PRIVATE
     gn_ui_tray
     gn_ui_panels
 )
+
+# Native Single-File Windows GUI Installer (GlassNoteSetup.exe, embeds GlassNote.exe + GlassNote.ico)
+if(WIN32 AND NOT GN_ENABLE_ASAN)
+    set(GN_PAYLOAD_STAGE "${CMAKE_CURRENT_BINARY_DIR}/generated/payload_GlassNote.exe")
+    string(REPLACE "\\" "/" GN_PAYLOAD_EXE_RC_PATH "${GN_PAYLOAD_STAGE}")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/installer/GlassNoteSetup.rc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/GlassNoteSetup.rc"
+        @ONLY
+    )
+    add_custom_command(
+        OUTPUT "${GN_PAYLOAD_STAGE}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:GlassNote>" "${GN_PAYLOAD_STAGE}"
+        DEPENDS GlassNote
+        COMMENT "Staging GlassNote.exe payload for native installer"
+        VERBATIM
+    )
+    set_source_files_properties(
+        "${CMAKE_CURRENT_BINARY_DIR}/GlassNoteSetup.rc"
+        PROPERTIES OBJECT_DEPENDS "${GN_PAYLOAD_STAGE}"
+    )
+    add_executable(GlassNoteSetup WIN32
+        installer/glassnote_setup.cpp
+        installer/installer_ops.cpp
+        "${CMAKE_CURRENT_BINARY_DIR}/GlassNoteSetup.rc"
+        "${CMAKE_CURRENT_BINARY_DIR}/GlassNote.manifest"
+    )
+    add_dependencies(GlassNoteSetup GlassNote)
+    target_compile_definitions(GlassNoteSetup PRIVATE GN_SETUP_VERSION_W=L"${PROJECT_VERSION}")
+    target_link_libraries(GlassNoteSetup PRIVATE
+        gn_compile_options
+        user32 gdi32 shell32 ole32 uuid advapi32 comctl32
+    )
+endif()
 
 # ---------------------------------------------------------------------------
 # 4. Automated Test Targets (T1 / T2 / T3 — Fast-Link Tier Executables)

@@ -21,35 +21,12 @@ constexpr domain::NoteTint kAllTints[6] = {
     domain::NoteTint::Lavender,
 };
 
-[[nodiscard]] size_t themeModeToIndex(domain::ThemeMode mode) noexcept {
-    switch (mode) {
-        case domain::ThemeMode::System: return 0u;
-        case domain::ThemeMode::Light: return 1u;
-        case domain::ThemeMode::Dark: return 2u;
-    }
-    return 0u;
-}
-
 [[nodiscard]] domain::ThemeMode indexToThemeMode(size_t idx) noexcept {
     switch (idx) {
         case 1u: return domain::ThemeMode::Light;
         case 2u: return domain::ThemeMode::Dark;
         default: return domain::ThemeMode::System;
     }
-}
-
-void drawRowCard(
-    kit::UiDrawList& list,
-    kit::RectF card,
-    std::string_view label,
-    const kit::ThemeTokens& tokens) {
-    list.addRoundedRect(card, 12.0f, tokens.cardSurfaceFill, tokens.popoverBorder, 1.0f);
-    list.addText(
-        {card.x + 14.0f, card.y, 176.0f, card.height},
-        std::string(label),
-        tokens.primaryText,
-        12.5f,
-        kit::TextAlign::Left);
 }
 
 } // namespace
@@ -419,7 +396,8 @@ SettingsPanelEvent SettingsPanelController::onKeyDown(
             || vkCode == 0xA4u || vkCode == 0xA5u) {
             return ev;
         }
-        if (!ctrlDown && !altDown && !shiftDown) {
+        // Require Ctrl or Alt so bare Shift+Letter never hijacks desktop typing!
+        if (!ctrlDown && !altDown) {
             return ev;
         }
         std::string keyName;
@@ -437,6 +415,16 @@ SettingsPanelEvent SettingsPanelController::onKeyDown(
         if (altDown) spec += "Alt+";
         if (shiftDown) spec += "Shift+";
         spec += keyName;
+
+        // Reject duplicate assignment between the two global hotkeys.
+        const std::string& otherSpec = (recordingHotkey_ == HotkeyEditTarget::NewNote)
+            ? settings_.hotkeyToggleShow
+            : settings_.hotkeyNewNote;
+        if (spec == otherSpec) {
+            recordingHotkey_ = HotkeyEditTarget::None;
+            ev.visualDirty = true;
+            return ev;
+        }
 
         const domain::AppSettings before = settings_;
         if (recordingHotkey_ == HotkeyEditTarget::NewNote) {

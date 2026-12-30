@@ -214,6 +214,10 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
         case WM_MOUSEMOVE: {
             updateHover(GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam), false);
             if (callbacks.onPointerMove && callbacks.onPointerMove(cursorDipX, cursorDipY)) {
+                if (editorVisible) {
+                    LRESULT unused = 0;
+                    richEdit.handleWindowMessage(WM_MOUSELEAVE, 0, 0, unused);
+                }
                 return 0;
             }
             if (editorVisible && !pointerCapturedByChrome) {
@@ -286,6 +290,10 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
         }
         case WM_MOUSELEAVE:
             trackingMouse = false;
+            if (editorVisible) {
+                LRESULT unused = 0;
+                richEdit.handleWindowMessage(WM_MOUSELEAVE, 0, 0, unused);
+            }
             checkHoverLeave();
             return 0;
         case WM_NCMOUSELEAVE:
@@ -324,7 +332,8 @@ LRESULT GlassNoteWindow::Impl::handleMessage(UINT msg, WPARAM wparam, LPARAM lpa
                 if (::OpenClipboard(hwnd)) {
                     if (HANDLE hData = ::GetClipboardData(CF_UNICODETEXT)) {
                         if (const auto* wText = static_cast<const wchar_t*>(::GlobalLock(hData))) {
-                            const std::string utf8 = detail::wideToUtf8(wText);
+                            const size_t cappedLen = ::wcsnlen(wText, 4096u);
+                            const std::string utf8 = detail::wideToUtf8(std::wstring_view(wText, cappedLen));
                             ::GlobalUnlock(hData);
                             ::CloseClipboard();
                             if (!utf8.empty() && callbacks.onTextInput(utf8)) {
@@ -535,11 +544,18 @@ LRESULT CALLBACK GlassNoteWindow::Impl::wndProc(HWND hwnd, UINT msg, WPARAM wpar
 
 bool GlassNoteWindow::Impl::ensureWindowClassRegistered() noexcept {
     static const bool registered = []() noexcept -> bool {
+        HINSTANCE hInst = ::GetModuleHandleW(nullptr);
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof(wc);
         wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
         wc.lpfnWndProc = &Impl::wndProc;
-        wc.hInstance = ::GetModuleHandleW(nullptr);
+        wc.hInstance = hInst;
+        wc.hIcon = static_cast<HICON>(::LoadImageW(
+            hInst, MAKEINTRESOURCEW(101), IMAGE_ICON,
+            ::GetSystemMetrics(SM_CXICON), ::GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
+        wc.hIconSm = static_cast<HICON>(::LoadImageW(
+            hInst, MAKEINTRESOURCEW(101), IMAGE_ICON,
+            ::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
         wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
         wc.lpszClassName = kGlassWindowClassName;
         return ::RegisterClassExW(&wc) != 0 || ::GetLastError() == ERROR_CLASS_ALREADY_EXISTS;

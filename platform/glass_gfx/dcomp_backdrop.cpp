@@ -156,6 +156,9 @@ struct DCompBackdrop::Impl {
             backdropEffectFactory.Reset();
             backdropVisual->put_Brush(nullptr);
             bgVis->put_IsVisible(FALSE);
+            currentBlurDip = -1.0f;
+            currentBlurDpi = -1.0f;
+            currentSaturation = -1.0f;
         }
     }
 
@@ -194,6 +197,12 @@ struct DCompBackdrop::Impl {
         if (!hub || !detail::ensureHubDispatcherQueue(*hub)) {
             return false;
         }
+
+        // Enable Win11 DWM host backdrop sampling BEFORE creating the DesktopWindowTarget & HostBackdropBrush!
+        // Without DWMWA_USE_HOSTBACKDROPBRUSH (17), Win11 DWM returns opaque black for CreateHostBackdropBrush().
+        const BOOL useHostBackdrop = TRUE;
+        (void)::DwmSetWindowAttribute(
+            hwnd, 17u /* DWMWA_USE_HOSTBACKDROPBRUSH */, &useHostBackdrop, sizeof(useHostBackdrop));
 
         ComPtr<IInspectable> insp;
         if (FAILED(::RoActivateInstance(
@@ -249,7 +258,10 @@ struct DCompBackdrop::Impl {
         usingWinRtComposition = true;
         updateWinRtVisualSizesAndClip();
         updateWinRtBackdropBrush(style);
-        rootAsVisual->put_Opacity(std::clamp(
+        // Keep rootVisual at 1.0f so DWM never blends (1 - opacity) * RAW_UNBLURRED_DESKTOP
+        // on top of the blurred HostBackdropBrush or opaque context menus.
+        rootAsVisual->put_Opacity(1.0f);
+        fgVis->put_Opacity(std::clamp(
             style.surfaceOpacity, domain::limits::kMinOpacity, domain::limits::kMaxOpacity));
         return true;
     }
@@ -465,6 +477,10 @@ void DCompBackdrop::updateStyle(const GlassSurfaceStyle& style, float dpiScale) 
     impl_->dpiScale = safeDpi;
     if (cornerOrDpiChanged) {
         impl_->updateWinRtVisualSizesAndClip();
+        if (impl_->hwnd != nullptr && impl_->usingWinRtComposition) {
+            const DWORD cornerPref = (style.cornerRadiusDip >= 10.0f) ? 2u : 3u;
+            (void)::DwmSetWindowAttribute(impl_->hwnd, 33u, &cornerPref, sizeof(cornerPref));
+        }
     }
     impl_->updateWinRtBackdropBrush(style);
     setOpacity(style.surfaceOpacity);
@@ -481,10 +497,14 @@ void DCompBackdrop::setOpacity(float opacity) noexcept {
     }
     const float clamped = std::clamp(
         opacity, domain::limits::kMinOpacity, domain::limits::kMaxOpacity);
-    if (impl_->usingWinRtComposition && impl_->rootVisual) {
+    if (impl_->usingWinRtComposition && impl_->rootVisual && impl_->foregroundVisual) {
         ComPtr<WUC::IVisual> rootAsVisual;
         if (SUCCEEDED(impl_->rootVisual.As(&rootAsVisual))) {
-            rootAsVisual->put_Opacity(clamped);
+            rootAsVisual->put_Opacity(1.0f);
+        }
+        ComPtr<WUC::IVisual> fgAsVisual;
+        if (SUCCEEDED(impl_->foregroundVisual.As(&fgAsVisual))) {
+            fgAsVisual->put_Opacity(clamped);
         }
     }
 }

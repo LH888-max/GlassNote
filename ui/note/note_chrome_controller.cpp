@@ -58,6 +58,18 @@ void NoteChromeController::onFocusChanged(
     updateOpacityTarget(note, settings);
 }
 
+void NoteChromeController::refreshHoverFromLastPointer() noexcept {
+    hoveredToolbar_.reset();
+    if (toolbarRevealed_ || toolbarSpring_.value() > 0.05f) {
+        for (const auto& slot : layout_.toolbarButtons) {
+            if (slot.rect.contains(lastPointerDip_)) {
+                hoveredToolbar_ = slot.id;
+                break;
+            }
+        }
+    }
+}
+
 void NoteChromeController::onHoverChanged(
     bool hovering, const domain::NoteModel& note, const domain::AppSettings& settings) noexcept {
     revealDelayMs_ = std::clamp(
@@ -71,10 +83,13 @@ void NoteChromeController::onHoverChanged(
                 toolbarRevealed_ = true;
                 revealPending_ = false;
                 toolbarSpring_.setTarget(1.0f, reduceMotion_);
+                refreshHoverFromLastPointer();
             } else if (!revealPending_) {
                 revealPending_ = true;
                 revealPendingSinceMs_ = clock_.monotonicMs();
             }
+        } else {
+            refreshHoverFromLastPointer();
         }
     } else {
         hoveredToolbar_.reset();
@@ -102,6 +117,7 @@ bool NoteChromeController::tick(
             revealPending_ = false;
             toolbarRevealed_ = true;
             toolbarSpring_.setTarget(1.0f, reduceMotion_);
+            refreshHoverFromLastPointer();
             changed = true;
         }
     }

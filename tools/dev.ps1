@@ -43,9 +43,10 @@ try {
 
     Write-Host "==> Build ($Preset)" -ForegroundColor Cyan
     $buildArgs = @('--build', '--preset', $Preset)
-    if ($Targets.Count -gt 0) {
+    $flatTargets = @($Targets | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($flatTargets.Count -gt 0) {
         $buildArgs += '--target'
-        $buildArgs += $Targets
+        $buildArgs += $flatTargets
     }
     & cmake @buildArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

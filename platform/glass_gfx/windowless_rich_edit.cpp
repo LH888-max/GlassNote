@@ -362,10 +362,16 @@ bool WindowlessRichEdit::handleWindowMessage(
         outResult = 0;
         return true;
     }
-    if (msg == WM_KEYDOWN && wparam == 'V' && (::GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+    if (msg == WM_KEYDOWN && wparam == 'V'
+        && (::GetKeyState(VK_CONTROL) & 0x8000) != 0
+        && (::GetKeyState(VK_MENU) & 0x8000) == 0) {
         h.pastePlainTextOnly();
         outResult = 0;
         return true;
+    }
+    if (msg == WM_MOUSELEAVE) {
+        h.clearChecklistHover();
+        return false;
     }
     if (h.handleChecklistMouseMessage(msg, wparam, lparam, outResult)) {
         return true;
@@ -435,10 +441,19 @@ bool WindowlessRichEdit::drawD2D(
         static_cast<float>(bounds.bottom) * pxToRenderDip);
     d2dContext->PushAxisAlignedClip(clipRect, D2D1_ANTIALIAS_MODE_ALIASED);
 
+    if (impl_->cachedBrushCtx != d2dContext) {
+        impl_->cachedCaretBrush.Reset();
+        impl_->cachedScrollBrush.Reset();
+        impl_->cachedCheckBrush.Reset();
+        impl_->checkStrokeStyle.Reset();
+        impl_->cachedBrushCtx = d2dContext;
+        impl_->cachedBrushColor = {-1.0f, -1.0f, -1.0f, -1.0f};
+    }
+
     const HRESULT hr = h.textServices->TxDrawD2D(d2dContext, &bounds, &update, TXTVIEW_ACTIVE);
     h.drawChecklistBoxesD2D(
         d2dContext, caretAccentColor, pxToRenderDip,
-        impl_->cachedCheckBrush, impl_->checkStrokeStyle, impl_->cachedBrushCtx);
+        impl_->cachedCheckBrush, impl_->checkStrokeStyle);
 
     if (h.focused && h.caretShown && h.caretBlinkOn) {
         const bool colorChanged = std::fabs(impl_->cachedBrushColor.r - caretAccentColor.r) > 1e-3f
@@ -478,7 +493,7 @@ bool WindowlessRichEdit::drawD2D(
         h.vScrollPage = sPage;
         h.vScrollVisible = (sEnabled != FALSE);
         const LONG totalSpan = sMax - sMin;
-        if (sEnabled && totalSpan > sPage && sPage > 0) {
+        if (sEnabled && totalSpan > sPage && sPage > 0 && (emphasizeScrollbar || sPos > sMin)) {
             const float trackTop = static_cast<float>(bounds.top) * pxToRenderDip + 2.0f * h.dpiScale * pxToRenderDip;
             const float trackBottom = static_cast<float>(bounds.bottom) * pxToRenderDip - 2.0f * h.dpiScale * pxToRenderDip;
             const float trackH = std::max(12.0f, trackBottom - trackTop);

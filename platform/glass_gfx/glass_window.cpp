@@ -99,7 +99,7 @@ void GlassNoteWindow::Impl::renderFrame() {
     hub->internalImpl()->drawGlassSurface(rtv, frame);
     d2d->BeginDraw();
     if (editorVisible && config.enableRichEdit) {
-        richEdit.drawD2D(d2d, style.accent, hovering || focused);
+        richEdit.drawD2D(d2d, style.accent, hovering);
     }
     if (!overlayList.empty()) {
         overlayRenderer.draw(

@@ -140,32 +140,36 @@ void NoteChromeController::recomputeLayout(kit::SizeF viewportDip) {
     }
 
     if (contextMenuOpen_) {
-        struct Def { NoteChromeEventKind act; const char* lbl; const char* sc; bool en; bool dest; };
+        struct Def { NoteChromeEventKind act; const char* lbl; const char* sc; bool en; bool dest; bool div; };
         const std::array<Def, 8> defs = {{
-            {NoteChromeEventKind::ContextUndo, "撤销", "Ctrl+Z", ctxCanUndo_, false},
-            {NoteChromeEventKind::ContextRedo, "重做", "Ctrl+Y", ctxCanRedo_, false},
-            {NoteChromeEventKind::ContextCut, "剪切", "Ctrl+X", true, false},
-            {NoteChromeEventKind::ContextCopy, "复制", "Ctrl+C", true, false},
-            {NoteChromeEventKind::ContextPaste, "粘贴", "Ctrl+V", true, false},
-            {NoteChromeEventKind::ContextSelectAll, "全选", "Ctrl+A", true, false},
-            {NoteChromeEventKind::ToggleChecklist, "切换待办项", "Ctrl+Shift+L", true, false},
-            {NoteChromeEventKind::ArchiveNote, "移入归档箱", "", true, true},
+            {NoteChromeEventKind::ContextUndo, "撤销", "Ctrl+Z", ctxCanUndo_, false, false},
+            {NoteChromeEventKind::ContextRedo, "重做", "Ctrl+Y", ctxCanRedo_, false, false},
+            {NoteChromeEventKind::ContextCut, "剪切", "Ctrl+X", true, false, true},
+            {NoteChromeEventKind::ContextCopy, "复制", "Ctrl+C", true, false, false},
+            {NoteChromeEventKind::ContextPaste, "粘贴", "Ctrl+V", true, false, false},
+            {NoteChromeEventKind::ContextSelectAll, "全选", "Ctrl+A", true, false, false},
+            {NoteChromeEventKind::ToggleChecklist, "切换待办项", "Ctrl+Shift+L", true, false, true},
+            {NoteChromeEventKind::ArchiveNote, "移入归档箱", "", true, true, true},
         }};
-        const float menuW = std::min(176.0f, std::max(120.0f, viewportDip.width - 16.0f));
+        const float menuW = std::min(182.0f, std::max(126.0f, viewportDip.width - 16.0f));
         const float itemH = 24.0f;
-        const float menuH = static_cast<float>(defs.size()) * itemH + 10.0f;
+        const float divGap = 7.0f;
+        const float padV = 6.0f;
+        float totalH = padV * 2.0f + static_cast<float>(defs.size()) * itemH;
+        for (const auto& d : defs) {
+            if (d.div) totalH += divGap;
+        }
         const float mx = std::clamp(contextMenuAnchorDip_.x, 6.0f, std::max(6.0f, viewportDip.width - menuW - 6.0f));
-        const float my = std::clamp(contextMenuAnchorDip_.y, 6.0f, std::max(6.0f, viewportDip.height - menuH - 6.0f));
-        layout_.contextMenuRect = {mx, my, menuW, menuH};
-        for (size_t i = 0; i < defs.size(); ++i) {
+        const float my = std::clamp(contextMenuAnchorDip_.y, 6.0f, std::max(6.0f, viewportDip.height - totalH - 6.0f));
+        layout_.contextMenuRect = {mx, my, menuW, totalH};
+        float iy = my + padV;
+        for (const auto& d : defs) {
+            if (d.div) iy += divGap;
             layout_.contextMenuItems.push_back({
-                defs[i].act,
-                defs[i].lbl,
-                defs[i].sc,
-                defs[i].en,
-                defs[i].dest,
-                {mx + 5.0f, my + 5.0f + static_cast<float>(i) * itemH, menuW - 10.0f, itemH},
+                d.act, d.lbl, d.sc, d.en, d.dest, d.div,
+                {mx + 6.0f, iy, menuW - 12.0f, itemH},
             });
+            iy += itemH;
         }
     }
 }
@@ -176,7 +180,8 @@ void NoteChromeController::buildDrawList(
     const domain::NoteModel& note,
     const domain::AppSettings& settings,
     kit::UiDrawList& outList,
-    kit::LayoutAuditList* outAudit) {
+    kit::LayoutAuditList* outAudit,
+    std::optional<bool> selectionInChecklistOverride) {
     outList.clear();
     recomputeLayout(viewportDip);
 
@@ -186,7 +191,7 @@ void NoteChromeController::buildDrawList(
     const float barAlpha = toolbarSpring_.value();
     if (barAlpha > 0.01f && layout_.pillBar.isValid()) {
         kit::drawGlassPillBar(outList, layout_.pillBar, tokens, barAlpha, outAudit, "note_toolbar_pill");
-        const bool checkActive = hasChecklistPrefix(note.content);
+        const bool checkActive = selectionInChecklistOverride.value_or(hasChecklistPrefix(note.content));
         const bool codeActive = isMonospaceBlock(note.content);
 
         for (size_t i = 0; i < layout_.toolbarButtons.size(); ++i) {
@@ -258,7 +263,13 @@ void NoteChromeController::buildDrawList(
 
     if (popover_ == NotePopoverKind::Appearance && layout_.popoverRect.isValid()) {
         outList.addRoundedRect(
-            layout_.popoverRect, tokens.popoverCornerRadiusDip, tokens.popoverSurfaceFill, tokens.popoverBorder, 1.0f);
+            {layout_.popoverRect.x - 3.0f, layout_.popoverRect.y + 3.0f,
+             layout_.popoverRect.width + 6.0f, layout_.popoverRect.height + 6.0f},
+            tokens.popoverCornerRadiusDip + 2.0f, tokens.shadowInner);
+        kit::RgbaColor popFill = tokens.popoverSurfaceFill;
+        popFill.a = 0.96f;
+        outList.addRoundedRect(
+            layout_.popoverRect, tokens.popoverCornerRadiusDip, popFill, tokens.popoverBorder, 1.0f);
         if (outAudit != nullptr) {
             outAudit->push_back({"popover_appearance", kit::LayoutAuditKind::Container, 0u, layout_.popoverRect, {}, 0.0f, 0.0f});
         }
@@ -332,7 +343,13 @@ void NoteChromeController::buildDrawList(
             outAudit);
     } else if (popover_ == NotePopoverKind::Font && layout_.popoverRect.isValid()) {
         outList.addRoundedRect(
-            layout_.popoverRect, tokens.popoverCornerRadiusDip, tokens.popoverSurfaceFill, tokens.popoverBorder, 1.0f);
+            {layout_.popoverRect.x - 3.0f, layout_.popoverRect.y + 3.0f,
+             layout_.popoverRect.width + 6.0f, layout_.popoverRect.height + 6.0f},
+            tokens.popoverCornerRadiusDip + 2.0f, tokens.shadowInner);
+        kit::RgbaColor popFill = tokens.popoverSurfaceFill;
+        popFill.a = 0.96f;
+        outList.addRoundedRect(
+            layout_.popoverRect, tokens.popoverCornerRadiusDip, popFill, tokens.popoverBorder, 1.0f);
         if (outAudit != nullptr) {
             outAudit->push_back({"popover_font", kit::LayoutAuditKind::Container, 0u, layout_.popoverRect, {}, 0.0f, 0.0f});
         }
@@ -386,10 +403,28 @@ void NoteChromeController::buildDrawList(
     }
 
     if (contextMenuOpen_ && layout_.contextMenuRect.isValid()) {
+        // Multi-ring soft drop shadow + opaque frosted backing so underlying text never ghosts through.
         outList.addRoundedRect(
-            layout_.contextMenuRect, 12.0f, tokens.popoverSurfaceFill, tokens.popoverBorder, 1.0f);
+            {layout_.contextMenuRect.x - 5.0f, layout_.contextMenuRect.y + 4.0f,
+             layout_.contextMenuRect.width + 10.0f, layout_.contextMenuRect.height + 10.0f},
+            16.0f, tokens.shadowOuter);
+        outList.addRoundedRect(
+            {layout_.contextMenuRect.x - 2.0f, layout_.contextMenuRect.y + 2.0f,
+             layout_.contextMenuRect.width + 4.0f, layout_.contextMenuRect.height + 4.0f},
+            14.0f, tokens.shadowInner);
+        kit::RgbaColor menuFill = tokens.popoverSurfaceFill;
+        menuFill.a = 0.98f;
+        outList.addRoundedRect(
+            layout_.contextMenuRect, 12.0f, menuFill, tokens.popoverBorder, 1.0f);
         for (size_t i = 0; i < layout_.contextMenuItems.size(); ++i) {
             const auto& item = layout_.contextMenuItems[i];
+            if (item.dividerBefore) {
+                const float divY = item.rect.y - 3.5f;
+                outList.addLine(
+                    {layout_.contextMenuRect.x + 10.0f, divY},
+                    {layout_.contextMenuRect.right() - 10.0f, divY},
+                    tokens.dividerLine, 1.0f);
+            }
             const bool hovered = hoveredContextIdx_.has_value() && (*hoveredContextIdx_ == i) && item.enabled;
             if (hovered) {
                 outList.addRoundedRect(item.rect, 7.0f, tokens.buttonHoverFill);
@@ -398,11 +433,11 @@ void NoteChromeController::buildDrawList(
                 ? kit::scaleAlpha(tokens.secondaryText, 0.45f)
                 : (item.destructive ? tokens.dangerAccent : tokens.primaryText);
             outList.addText(
-                {item.rect.x + 10.0f, item.rect.y, item.rect.width - 76.0f, item.rect.height},
+                {item.rect.x + 10.0f, item.rect.y, item.rect.width - 78.0f, item.rect.height},
                 item.label, fg, 11.5f, kit::TextAlign::Left);
             if (!item.shortcut.empty()) {
                 outList.addText(
-                    {item.rect.right() - 72.0f, item.rect.y, 64.0f, item.rect.height},
+                    {item.rect.right() - 74.0f, item.rect.y, 66.0f, item.rect.height},
                     item.shortcut, kit::scaleAlpha(tokens.secondaryText, item.enabled ? 0.9f : 0.4f),
                     10.0f, kit::TextAlign::Right, false, true);
             }

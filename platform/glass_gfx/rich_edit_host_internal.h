@@ -23,8 +23,8 @@
 namespace gn::gfx::detail {
 
 inline constexpr UINT_PTR kCaretBlinkTimerId = 0x7A01u;
-inline constexpr LONG kChecklistIndentTwips = 360; // 18 pt = 24 dip left gutter for circular checkbox
-inline constexpr LONG kChecklistCheckedOffsetTwips = 1; // 1 twip (~0.07 px) marks checked state in PARAFORMAT2
+inline constexpr float kChecklistIndentPt = 18.0f;       // 18 pt = 24 dip left gutter for circular checkbox
+inline constexpr float kChecklistCheckedDeltaPt = 0.10f; // 0.10 pt (~0.13 px) first-line offset marks checked state in TOM
 
 enum class ChecklistItemKind : uint8_t {
     None = 0,
@@ -33,12 +33,19 @@ enum class ChecklistItemKind : uint8_t {
 };
 
 struct ChecklistHitRect {
-    int32_t lineIndex = 0;
+    int32_t paraStartCp = 0;
+    int32_t paraEndCp = 0;
     ChecklistItemKind kind = ChecklistItemKind::Unchecked;
     RECT boundsPx{};
     float centerXPx = 0.0f;
     float centerYPx = 0.0f;
     float radiusPx = 7.0f;
+};
+
+struct ChecklistStrikeSegment {
+    float x0Px = 0.0f;
+    float x1Px = 0.0f;
+    float yPx = 0.0f;
 };
 
 enum class LineEndingStyle : uint8_t {
@@ -80,7 +87,8 @@ struct RichEditTextHost final : public ITextHost2 {
     LineEndingStyle lineEndingStyle = LineEndingStyle::CrLf;
 
     std::vector<ChecklistHitRect> checklistHits;
-    int32_t hoveredChecklistLine = -1;
+    std::vector<ChecklistStrikeSegment> checklistStrikes;
+    int32_t hoveredChecklistParaCp = -1;
 
     bool initialized = false;
     bool focused = false;
@@ -112,18 +120,20 @@ struct RichEditTextHost final : public ITextHost2 {
     void updateImeCompositionWindow() noexcept;
     [[nodiscard]] std::string readCurrentTextUtf8() const;
 
-    // Interactive checklist helpers (implemented in rich_edit_checklist.cpp)
+    // Interactive checklist helpers (implemented in rich_edit_checklist.cpp & rich_edit_checklist_ui.cpp)
+    // All read-only queries use TOM ITextDocument::Range without touching selection/caret/WM_PAINT.
     void loadMarkdownUtf8(std::string_view utf8);
     [[nodiscard]] std::string serializeMarkdownUtf8() const;
-    [[nodiscard]] ChecklistItemKind queryLineChecklistKind(int32_t lineIndex) const;
-    void applyLineChecklistKind(int32_t lineIndex, ChecklistItemKind kind);
+    [[nodiscard]] ChecklistItemKind queryParagraphChecklistKind(LONG cp) const;
+    void applyParagraphChecklistKind(LONG paraStartCp, LONG paraEndCp, ChecklistItemKind kind);
     void refreshChecklistColors();
     void toggleChecklistOnSelection();
     void toggleMonospaceOnSelection();
     [[nodiscard]] bool isSelectionInChecklist() const;
     [[nodiscard]] bool isSelectionInMonospace() const;
     void rebuildChecklistHitRects();
-    [[nodiscard]] int32_t hitTestChecklistPx(int32_t xPx, int32_t yPx) const noexcept;
+    [[nodiscard]] int32_t hitTestChecklistParaCpPx(int32_t xPx, int32_t yPx) const noexcept;
+    void clearChecklistHover() noexcept;
     bool handleChecklistMouseMessage(UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& outResult);
     bool handleChecklistKeyBefore(UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& outResult);
     void handleChecklistKeyAfter(UINT msg, WPARAM wparam, LPARAM lparam);
@@ -133,8 +143,7 @@ struct RichEditTextHost final : public ITextHost2 {
         RgbaF accentColor,
         float pxToRenderDip,
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>& brush,
-        Microsoft::WRL::ComPtr<ID2D1StrokeStyle>& strokeStyle,
-        ID2D1DeviceContext* cachedBrushCtx);
+        Microsoft::WRL::ComPtr<ID2D1StrokeStyle>& strokeStyle);
 
     // IUnknown
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override;
