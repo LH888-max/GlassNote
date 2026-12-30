@@ -82,7 +82,7 @@ def iter_files(subdir: str, exts: tuple[str, ...]) -> list[pathlib.Path]:
         if not p.is_file() or p.suffix.lower() not in exts:
             continue
         rel = p.relative_to(ROOT).as_posix()
-        if rel.startswith(("src/third_party/", "_build/", "build/", "_install/")):
+        if rel.startswith(("src/third_party/", "_build/", "build/", "_install/", "Final_Releases/")):
             continue
         out.append(p)
     return sorted(out)
@@ -103,7 +103,7 @@ def audit_docs(findings: list[Finding]) -> int:
     total_doc_bytes = 0
     for p in sorted(ROOT.rglob("*.md")):
         rel = p.relative_to(ROOT).as_posix()
-        if rel.startswith(("src/third_party/", "_build/", "build/", "_install/", ".git/")):
+        if rel.startswith(("src/third_party/", "_build/", "build/", "_install/", "Final_Releases/", ".git/")):
             continue
         if rel not in DOC_BUDGETS:
             findings.append(

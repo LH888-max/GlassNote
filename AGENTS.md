@@ -22,16 +22,16 @@
 
 - **每次改动提交**：按单一职责小步提交（`feat:` / `fix:` / `refactor:` / `perf:` / `test:` / `docs:` / `chore:`），提交前必过对应分级门禁与 `lint_diff.ps1`；绝不提交 `_build/`、日志或本机配置。
 - **每版迭代推送远程**：里程碑收官先做独立对抗审查（`0 P0 / 0 P1`）→ `gate.ps1 -IncludeAsan` 全绿 → 同步 `VERSION.txt`、`CHANGELOG.md`、`ITERATION_PLAN.md` 与 `docs/PERFORMANCE_AND_UX_CONTRACT.md` 实测基线 → 打 Annotated Tag `vX.Y.Z` → 推送远端代码与 Tag（`git push origin main --follow-tags`）。
-- **迭代后清理中间产物**：每次推进迭代或发版验收收官后，必须执行 `pwsh -NoProfile -File tools/clean.ps1` 清理全部中间构建与缓存产物（`_build/`、`build/`、`_install/`、`__pycache__/`、临时 `.tmp`/`.log`/`.dmp`），确保 `git status --ignored --short` 零中间产物残留、工作区保持干净。
+- **归档可执行产物并清理中间目录**：每次推进迭代或发版收官后，必须执行 `pwsh -NoProfile -File tools/package_release.ps1` 将单文件 `GlassNote.exe`（配 `BUILD_INFO.txt`、`SHA256.txt`、`VERSION.txt` 及根目录 `LATEST.txt`）归档至独立目录 `Final_Releases/vX.Y.Z_<时间戳>/`（已入 `.gitignore`），并自动调用 `tools/clean.ps1` 清理全部中间构建与缓存产物（`_build/`、`build/`、`_install/`、`__pycache__/`、临时 `.tmp`/`.log`/`.dmp`），保持工作区干净。
 - **高频命令**（全部 `.ps1` 用 `pwsh -NoProfile -File`）：
   - 秒检：`pwsh -NoProfile -File tools/lint_diff.ps1`
   - 增量编测：`pwsh -NoProfile -File tools/dev.ps1 -Preset dev`（ASan 加 `-Preset asan -Labels t1_core`）
   - 完整门禁：`pwsh -NoProfile -File tools/gate.ps1 -IncludeAsan`
-  - 清理工作区：`pwsh -NoProfile -File tools/clean.ps1`
+  - 归档并清理：`pwsh -NoProfile -File tools/package_release.ps1`（单独清理：`tools/clean.ps1`）
 
 | 改动类型 | 提交前必跑验证 |
 | --- | --- |
 | 纯文档 / `.gitignore` | `lint_diff.ps1` |
 | 核心层（`src/`） | `dev.ps1 -Preset dev -Labels t1_core` + `dev.ps1 -Preset asan -Labels t1_core` + `lint_diff.ps1` |
 | 平台 / 渲染 / UI（`platform/`、`ui/`） | `gate.ps1` + T2 WARP 契约 + 100%/150% DPI 浅深色实窗核验 |
-| 版本迭代发版推送 | 独立对抗审查（`0 P0/0 P1`）→ `gate.ps1 -IncludeAsan` + T3 50 轮零泄漏/10 窗内存实测 → Tag + 推送远端 → `clean.ps1` 清理中间产物 |
+| 版本迭代发版推送 | 独立对抗审查（`0 P0/0 P1`）→ `gate.ps1 -IncludeAsan` + T3 50 轮零泄漏/10 窗内存实测 → Tag + 推送远端 → `package_release.ps1` 归档 `Final_Releases/` 并清理中间产物 |

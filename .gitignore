@@ -1,9 +1,10 @@
-# Build & local caches
+# Build, release packaging & local caches
 build/
 _build/
 _install/
 _out/
 out/
+Final_Releases/
 .vs/
 .vscode/
 .idea/

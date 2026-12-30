@@ -27,7 +27,10 @@ pwsh -NoProfile -File tools/dev.ps1 -Preset asan -Labels t1_core
 # 完整提交/发版门禁
 pwsh -NoProfile -File tools/gate.ps1 -IncludeAsan
 
-# 清理中间构建产物，保持工作区干净（每次迭代收官必跑）
+# 归档单文件可执行程序至 Final_Releases/vX.Y.Z_<时间戳>/ 并自动清理中间产物
+pwsh -NoProfile -File tools/package_release.ps1
+
+# 仅清理中间构建产物，保持工作区干净（保留 Final_Releases/）
 pwsh -NoProfile -File tools/clean.ps1
 
 # 启用本地 Git pre-commit 钩子（初始化 Git 仓库后执行一次）
